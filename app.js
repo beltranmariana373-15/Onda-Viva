@@ -14,15 +14,16 @@ const firebaseConfig = {
   measurementId: "G-DDLM1DJYJR"
 };
 
-// FIREBASE: RUTA COMPARTIDA Y REFERENCIA
+// FIREBASE: RUTA COMPARTIDA Y REFERENCIA (Cloud Firestore — colección OndaViva, documento OndaViva)
 let firebaseDbRef = null;
 let firebaseListo = false;
 let firebaseEscuchando = false;
 
 try {
+  if (typeof firebase === 'undefined') throw new Error('SDK DE FIREBASE NO CARGADO');
   firebase.initializeApp(firebaseConfig);
-  firebase.database().setPersistenceEnabled(true);
-  firebaseDbRef = firebase.database().ref('ondaViva/reemplazos');
+  const db = firebase.firestore();
+  firebaseDbRef = db.collection('OndaViva').doc('OndaViva');
   firebaseListo = true;
 } catch (err) {
   console.warn('Firebase no disponible, la app sigue sin conexión:', err);
@@ -66,48 +67,101 @@ function ordenarAniosAsc(listaAnios) {
   return [...new Set(listaAnios.map(Number).filter(Number.isInteger))].sort((a, b) => a - b);
 }
 
+// APLICA LOS DATOS RECIBIDOS DE FIREBASE AL ESTADO Y REPINTA TODA LA VISTA
+function aplicarDatosFirebase(datos) {
+  if (!datos) {
+    appState.db = clonarPlantilla();
+    refrescarTodo();
+    return;
+  }
+
+  const siguiente = {
+    ...clonarPlantilla(),
+    ...datos,
+    schemaVersion: 3,
+    anios: ordenarAniosAsc(Array.isArray(datos.anios) ? datos.anios : []),
+    relevos: Array.isArray(datos.relevos)
+      ? datos.relevos.map((relevo) => ({
+        ...relevo,
+        estado: p2ObtenerEstadoValido(relevo.estado) || 'Pendiente'
+      }))
+      : []
+  };
+
+  if (JSON.stringify(siguiente) === JSON.stringify(appState.db)) return;
+  appState.db = p4NormalizarDB(siguiente);
+  refrescarTodo();
+}
+
+
+
 function cargarDB() {
-  appState.db = appState.db || clonarPlantilla();
-  if (!firebaseListo) return;
+  // PRIMERO: Cargar desde localStorage (inmediato, síncrono, funciona offline)
+  try {
+    const local = localStorage.getItem(STORAGE_KEY);
+    if (local) {
+      const parsed = JSON.parse(local);
+      appState.db = p4NormalizarDB({
+        ...clonarPlantilla(),
+        ...parsed,
+        anios: ordenarAniosAsc(Array.isArray(parsed.anios) ? parsed.anios : []),
+        relevos: Array.isArray(parsed.relevos)
+          ? parsed.relevos.map((relevo) => ({
+              ...relevo,
+              estado: p2ObtenerEstadoValido(relevo.estado) || 'Pendiente'
+            }))
+          : []
+      });
+      refrescarTodo();
+      console.log('[DB] Datos cargados desde localStorage');
+    } else {
+      appState.db = clonarPlantilla();
+    }
+  } catch (e) {
+    console.warn('[DB] Error leyendo localStorage:', e);
+    appState.db = clonarPlantilla();
+  }
+
+  // SEGUNDO: Intentar Firebase (asíncrono, sobrescribe si hay datos más nuevos)
+  if (!firebaseListo) {
+    console.log('[DB] Firebase no disponible, usando solo localStorage');
+    return;
+  }
   if (firebaseEscuchando) return;
   firebaseEscuchando = true;
 
   try {
-    firebaseDbRef.on('value', (snapshot) => {
-      const datos = snapshot.val();
-      if (!datos) {
-        appState.db = clonarPlantilla();
-        firebaseDbRef.set(appState.db);
-        refrescarTodo();
-        return;
+    firebaseDbRef.onSnapshot((snapshot) => {
+      if (snapshot.exists) {
+        aplicarDatosFirebase(snapshot.data());
       }
-
-      const siguiente = {
-        ...clonarPlantilla(),
-        ...datos,
-        schemaVersion: 3,
-        anios: ordenarAniosAsc(Array.isArray(datos.anios) ? datos.anios : []),
-        relevos: Array.isArray(datos.relevos)
-          ? datos.relevos.map((relevo) => ({
-            ...relevo,
-            estado: p2ObtenerEstadoValido(relevo.estado) || 'Pendiente'
-          }))
-          : []
-      };
-
-      if (JSON.stringify(siguiente) === JSON.stringify(appState.db)) return;
-      appState.db = p4NormalizarDB(siguiente);
-      refrescarTodo();
+    }, (err) => {
+      firebaseEscuchando = false;
+      console.warn('[DB] Firebase rechazó la lectura (revisa las reglas de Cloud Firestore):', err);
     });
   } catch (err) {
-    console.warn('Firebase no pudo escuchar la ruta compartida:', err);
+    firebaseEscuchando = false;
+    console.warn('[DB] Firebase no pudo escuchar la ruta compartida:', err);
   }
 }
 
+
+
 function guardarDB() {
   if (!appState.db) return;
+
+  // LOCALSTORAGE: Siempre guardar (rápido, confiable, funciona offline)
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(appState.db));
+  } catch (e) {
+    console.warn('[DB] Error guardando en localStorage:', e);
+  }
+
+  // FIREBASE: Si está disponible
   if (firebaseListo) {
-    firebaseDbRef.set(appState.db);
+    firebaseDbRef.set(appState.db).catch((e) => {
+      console.warn('[DB] Firebase no pudo guardar (revisa las reglas de Cloud Firestore):', e);
+    });
   }
   avisarCambioCompartido();
 }
@@ -121,8 +175,49 @@ let syncChannel = null;
 
 
 function recargarDatosCompartidos(origen) {
-  try { cargarDB(); } catch (e) { console.warn('cargarDB sincronizado falló:', e); }
-  try { refrescarTodo(); } catch (e) { console.warn('refrescarTodo sincronizado falló:', e); }
+  // FUENTE DE VERDAD: Firebase (si está disponible y tiene datos)
+  if (firebaseListo && firebaseDbRef) {
+    firebaseDbRef.get().then((snapshot) => {
+      if (snapshot.exists) {
+        aplicarDatosFirebase(snapshot.data());
+        return;
+      }
+      // Si no existe documento en Firebase, caer a localStorage
+      cargarDesdeLocalStorage();
+    }).catch((e) => {
+      console.warn('[DB] Recarga desde Firebase falló, usando localStorage:', e);
+      cargarDesdeLocalStorage();
+    });
+    return;
+  }
+  // Firebase no disponible: usar localStorage directamente
+  cargarDesdeLocalStorage();
+}
+
+function cargarDesdeLocalStorage() {
+  try {
+    const local = localStorage.getItem(STORAGE_KEY);
+    if (local) {
+      const parsed = JSON.parse(local);
+      aplicarDatosFirebase({
+        ...clonarPlantilla(),
+        ...parsed,
+        anios: ordenarAniosAsc(Array.isArray(parsed.anios) ? parsed.anios : []),
+        relevos: Array.isArray(parsed.relevos)
+          ? parsed.relevos.map((relevo) => ({
+              ...relevo,
+              estado: p2ObtenerEstadoValido(relevo.estado) || 'Pendiente'
+            }))
+          : []
+      });
+      console.log('[DB] Datos recargados desde localStorage (origen:', origen + ')');
+    } else {
+      refrescarTodo();
+    }
+  } catch (e) {
+    console.warn('[DB] Error recargando desde localStorage:', e);
+    refrescarTodo();
+  }
 }
 
 
@@ -329,6 +424,12 @@ function inicializarBorradoTotal() {
 function borrarTodaLaInformacion() {
   if (firebaseListo) {
     firebaseDbRef.set(crearEstadoVacio());
+  }
+  // Limpiar localStorage también
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (e) {
+    console.warn('[DB] Error limpiando localStorage:', e);
   }
   appState.db = crearEstadoVacio();
   appState.nav = {
@@ -1716,17 +1817,7 @@ function p2CargarDB() {
   if (typeof appState !== 'undefined' && appState.db) {
     return appState.db;
   }
-  try {
-    const raw = localStorage.getItem(P2_STORAGE_KEY);
-    if (!raw) {
-      const fresh = JSON.parse(JSON.stringify(P2_DEFAULT_DB));
-      localStorage.setItem(P2_STORAGE_KEY, JSON.stringify(fresh));
-      return fresh;
-    }
-    return JSON.parse(raw);
-  } catch (e) {
-    return JSON.parse(JSON.stringify(P2_DEFAULT_DB));
-  }
+  return clonarPlantilla();
 }
 
 function p2GuardarDB(db) {
@@ -1735,8 +1826,6 @@ function p2GuardarDB(db) {
   }
   if (typeof guardarDB === 'function') {
     guardarDB();
-  } else {
-    localStorage.setItem(P2_STORAGE_KEY, JSON.stringify(db));
   }
 }
 
@@ -3389,22 +3478,7 @@ function p3CargarDB() {
     appState.db = normalized;
     return normalized;
   }
-  try {
-    const raw = localStorage.getItem(P3_STORAGE_KEY);
-    if (!raw) {
-      const fresh = p3NormalizarDB(JSON.parse(JSON.stringify(P3_BASE_DB)));
-      localStorage.setItem(P3_STORAGE_KEY, JSON.stringify(fresh));
-      appState.db = fresh;
-      return fresh;
-    }
-    const parsed = p3NormalizarDB(JSON.parse(raw));
-    appState.db = parsed;
-    return parsed;
-  } catch (e) {
-    const fresh = p3NormalizarDB(JSON.parse(JSON.stringify(P3_BASE_DB)));
-    appState.db = fresh;
-    return fresh;
-  }
+  return p3NormalizarDB(clonarPlantilla());
 }
 
 function p3NormalizarDB(db) {
@@ -3597,8 +3671,6 @@ function p3GuardarDB(db) {
   }
   if (typeof guardarDB === 'function') {
     guardarDB();
-  } else {
-    localStorage.setItem(P3_STORAGE_KEY, JSON.stringify(normalizada));
   }
 }
 
@@ -5767,22 +5839,7 @@ function p5CargarDB() {
     appState.db = normalized;
     return normalized;
   }
-  try {
-    const raw = localStorage.getItem(P5_STORAGE_KEY);
-    if (!raw) {
-      const fresh = p5NormalizarDB(JSON.parse(JSON.stringify(P5_BASE_DB)));
-      localStorage.setItem(P5_STORAGE_KEY, JSON.stringify(fresh));
-      appState.db = fresh;
-      return fresh;
-    }
-    const parsed = p5NormalizarDB(JSON.parse(raw));
-    appState.db = parsed;
-    return parsed;
-  } catch (e) {
-    const fresh = p5NormalizarDB(JSON.parse(JSON.stringify(P5_BASE_DB)));
-    appState.db = fresh;
-    return fresh;
-  }
+  return p5NormalizarDB(clonarPlantilla());
 }
 
 function p5NormalizarDB(db) {
@@ -6618,11 +6675,7 @@ function p4CargarDB() {
     appState.db = p4NormalizarDB(appState.db);
     return appState.db;
   }
-  const raw = localStorage.getItem(P4_STORAGE_KEY);
-  if (!raw) return p4NormalizarDB(P4_BASE_DB);
-  const cargada = p4NormalizarDB(JSON.parse(raw));
-  localStorage.setItem(P4_STORAGE_KEY, JSON.stringify(cargada));
-  return cargada;
+  return p4NormalizarDB(clonarPlantilla());
 }
 
 function p4GuardarDB(db) {
