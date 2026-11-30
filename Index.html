@@ -4,9 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Reemplazos de la radio — Emisora Digital Juvenil Onda Viva">
-  <title>Bitácora de Relevos | Onda Viva</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="icon" href="favicon.png" type="image/png">
+  <title>Reemplazos de la radio | Onda Viva</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
@@ -14,10 +13,10 @@
   <header class="navbar">
     <div class="navbar__container">
       <a href="#" class="navbar__brand">
-        <span class="navbar__logo"><img src="favicon.png" alt="Logo Onda Viva" loading="eager"></span>
+        <span class="navbar__logo">OV</span>
         <span class="navbar__title-group">
           <span class="navbar__station">Onda Viva</span>
-          <span class="navbar__app-name">Bitácora de Relevos</span>
+          <span class="navbar__app-name">Reemplazos de la radio</span>
         </span>
       </a>
       <button type="button" id="btn-menu-toggle" class="navbar__toggle" aria-expanded="false" aria-controls="navbar-menu" aria-label="Abrir menú">
@@ -66,7 +65,7 @@
       <div class="welcome-section__content">
         <span class="welcome-section__eyebrow">Onda Viva · Web Challenge 2026</span>
         <h1 id="heading-inicio" class="welcome-section__title">
-          Bienvenido a la Bitácora de Relevos de
+          Bienvenido a los Reemplazos de la radio de
           <span class="welcome-section__brand">Onda Viva</span>
         </h1>
         <p class="welcome-section__description">
@@ -182,10 +181,7 @@
         <div id="search-results-container" class="search-results" hidden aria-live="polite">
           <header class="search-results__header">
             <h3>Resultados de búsqueda (<span id="search-results-count">0</span>)</h3>
-            <div class="search-results__actions">
-              <button type="button" id="btn-add-relevo-search" class="btn btn--primary btn--sm" hidden>+ Registrar reemplazo</button>
-              <button type="button" id="btn-cerrar-resultados" class="btn btn--text">Cerrar resultados</button>
-            </div>
+            <button type="button" id="btn-cerrar-resultados" class="btn btn--text">Cerrar resultados</button>
           </header>
           <div id="search-results-list" class="relevos-detail-list">
             <!-- Tarjetas detalladas generadas dinámicamente -->
@@ -197,23 +193,19 @@
       <header class="weekly-reliefs__header" id="weekly-reliefs-header">
         <h3 id="heading-weekly-reliefs" class="subsection-title">Reemplazos de esta semana</h3>
         <p class="form-help">El registro semanal corresponde a la fecha actual. Al terminar la semana, esos datos quedan guardados y pueden consultarse desde la barra de búsqueda o en el calendario según el año.</p>
-        <div class="weekly-reliefs__header-actions">
-          <select id="weekly-view-select" class="form-control form-control--sm" aria-label="Tipo de vista del registro semanal">
-            <option value="table">Tabla</option>
-            <option value="barras-horizontales">Gráfica: Barras horizontales</option>
-            <option value="pastel">Gráfica: Pastel</option>
-            <option value="barras" selected>Gráfica: Barras</option>
-          </select>
-        </div>
+        <select id="weekly-view-select" class="form-control form-control--sm" aria-label="Tipo de vista del registro semanal">
+          <option value="table">Tabla</option>
+          <option value="barras">Gráfica: Barras</option>
+          <option value="barras-horizontales">Gráfica: Barras horizontales</option>
+          <option value="pastel">Gráfica: Pastel</option>
+          <option value="lineas" selected>Gráfica: Líneas</option>
+        </select>
       </header>
       <section class="weekly-reliefs" aria-labelledby="heading-weekly-reliefs">
         <p id="weekly-reliefs-range" class="form-help"></p>
         <div id="weekly-reliefs-days" class="weekly-reliefs__days"></div>
         <div id="weekly-reliefs-chart" class="hbar-chart" hidden></div>
-        <div id="weekly-reliefs-empty" class="empty-state" hidden>
-          <p>No hay reemplazos registrados esta semana.</p>
-          <button type="button" id="btn-add-relevo-weekly-empty" class="btn btn--primary btn--sm">+ Registrar primer reemplazo</button>
-        </div>
+        <p id="weekly-reliefs-empty" class="empty-state" hidden>No hay reemplazos registrados esta semana.</p>
       </section>
 
       <!-- Navegacion Ano Mes Dia -->
@@ -271,7 +263,6 @@
             <p class="anio-detalle-bienvenida__texto">Aca encontraras los reemplazos del año seleccionado, podrás ver y borrar los reemplazos creados antes de 1 mes de la fecha actual, los registros de reemplazos más recientes se podrán editar (NO PODRAS CREAR NUEVOS REEMPLAZOS ANTES DE 1 MES DE LA FECHA ACTUAL)</p>
             <span id="anio-detalle-title" class="anio-detalle-anyo" aria-hidden="true"></span>
           </div>
-          <button type="button" id="btn-add-relevo-anio-detalle" class="btn btn--primary btn--sm" hidden>+ Registrar reemplazo</button>
         </div>
       </header>
       <div id="anio-detalle-content">
@@ -405,13 +396,10 @@
       <h3 id="p4cf-canal-title" class="subsection-title">Canal</h3>
       <div class="p4cf-detalle-header-actions">
         <!-- Boton horario semanal fijo -->
-         <button type="button" id="p4cf-btn-fijar-horario" class="btn btn--primary btn--fijar-horario">
-           Dejar horario semanal fijo
-         </button>
-         <button type="button" id="p4cf-btn-generar-aleatorio" class="btn btn--secondary">
-           Rellenar franja horaria aleatoriamente
-         </button>
-         <span id="p4cf-sello-horario-fijo" class="badge badge--horario-fijo" hidden>Horario fijo</span>
+        <button type="button" id="p4cf-btn-fijar-horario" class="btn btn--primary btn--fijar-horario">
+          Dejar horario semanal fijo
+        </button>
+        <span id="p4cf-sello-horario-fijo" class="badge badge--horario-fijo" hidden>Horario fijo</span>
       </div>
     </header>
     <div class="canal-meta">
@@ -636,33 +624,6 @@
     </div>
   </dialog>
 
-  <!-- Modal genérico de confirmación (reemplaza window.confirm) -->
-  <dialog id="modal-confirm-generic" class="modal" aria-labelledby="confirm-generic-title">
-    <div class="modal__content modal__content--sm">
-      <header class="modal__header">
-        <h3 id="confirm-generic-title">Confirmar acción</h3>
-        <p id="confirm-generic-message"></p>
-      </header>
-      <div class="modal__actions">
-        <button type="button" id="btn-confirm-generic-cancel" class="btn btn--secondary">Cancelar</button>
-        <button type="button" id="btn-confirm-generic-ok" class="btn btn--danger">Confirmar</button>
-      </div>
-    </div>
-  </dialog>
-
-  <!-- Modal genérico de alerta (reemplaza window.alert) -->
-  <dialog id="modal-alert-generic" class="modal" aria-labelledby="alert-generic-title">
-    <div class="modal__content modal__content--sm">
-      <header class="modal__header">
-        <h3 id="alert-generic-title">Aviso</h3>
-        <p id="alert-generic-message"></p>
-      </header>
-      <div class="modal__actions">
-        <button type="button" id="btn-alert-generic-ok" class="btn btn--primary">Entendido</button>
-      </div>
-    </div>
-  </dialog>
-
 <!-- Parte 2: Agregar relevos -->
     <section id="bloque-agregar-relevo" class="relevo-creation" aria-labelledby="heading-agregar-relevo" hidden>
       <header class="relevo-creation__header">
@@ -677,10 +638,10 @@
         aria-expanded="false"
         aria-controls="modal-agregar-relevo"
         aria-label="Nuevo relevo"
-        title="Nuevo relevo"
+        title="Nuevo reemplazo"
       >
         <span class="btn__plus">+</span>
-        <span class="btn__label">Nuevo relevo</span>
+        <span class="btn__label">Nuevo reemplazo</span>
       </button>
 
       <p id="weekly-reliefs-status" class="form-help" role="status" aria-live="polite" hidden></p>
@@ -2189,9 +2150,10 @@
           <div class="view-switcher" role="group" aria-label="Tipo de visualización estadística">
             <select id="stats-view-select" class="form-control form-control--sm" aria-label="Tipo de vista">
               <option value="table">Tabla</option>
+              <option value="barras">Gráfica: Barras</option>
               <option value="barras-horizontales">Gráfica: Barras horizontales</option>
               <option value="pastel">Gráfica: Pastel</option>
-              <option value="barras" selected>Gráfica: Barras</option>
+              <option value="lineas" selected>Gráfica: Líneas</option>
             </select>
           </div>
         </header>
