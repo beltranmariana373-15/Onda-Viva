@@ -56,7 +56,10 @@ const appState = {
     mes: null,
     fecha: null
   },
-  confirmCallback: null
+  confirmCallback: null,
+  confirmGenericCallback: null,
+  alertGenericCallback: null,
+  confirmGenericBtnClass: 'btn--danger'
 };
 
 function clonarPlantilla() {
@@ -339,6 +342,43 @@ function abrirConfirmacion(mensaje, callback) {
   abrirModal('modal-confirm-delete');
 }
 
+// Funciones para modales genéricos (reemplazan window.confirm y window.alert)
+function abrirConfirmacionGenerica(mensaje, callback, opciones = {}) {
+  const titleEl = document.getElementById('confirm-generic-title');
+  const msgEl = document.getElementById('confirm-generic-message');
+  const okBtn = document.getElementById('btn-confirm-generic-ok');
+  const cancelBtn = document.getElementById('btn-confirm-generic-cancel');
+  
+  if (titleEl) titleEl.textContent = opciones.titulo || 'Confirmar acción';
+  if (msgEl) msgEl.textContent = mensaje;
+  if (okBtn) okBtn.textContent = opciones.textoConfirmar || 'Confirmar';
+  if (cancelBtn) cancelBtn.textContent = opciones.textoCancelar || 'Cancelar';
+  
+  // Guardar callback y opciones de estilo del botón
+  appState.confirmGenericCallback = callback;
+  appState.confirmGenericBtnClass = opciones.claseConfirmar || 'btn--danger';
+  
+  if (okBtn) {
+    okBtn.className = `btn ${appState.confirmGenericBtnClass}`;
+  }
+  
+  abrirModal('modal-confirm-generic');
+}
+
+function abrirAlertaGenerica(mensaje, callback, opciones = {}) {
+  const titleEl = document.getElementById('alert-generic-title');
+  const msgEl = document.getElementById('alert-generic-message');
+  const okBtn = document.getElementById('btn-alert-generic-ok');
+  
+  if (titleEl) titleEl.textContent = opciones.titulo || 'Aviso';
+  if (msgEl) msgEl.textContent = mensaje;
+  if (okBtn) okBtn.textContent = opciones.textoOk || 'Entendido';
+  
+  appState.alertGenericCallback = callback;
+  
+  abrirModal('modal-alert-generic');
+}
+
 function inicializarModalesConfirmacion() {
   document.getElementById('btn-cancel-delete')?.addEventListener('click', () => {
     appState.confirmCallback = null;
@@ -349,6 +389,27 @@ function inicializarModalesConfirmacion() {
     const fn = appState.confirmCallback;
     appState.confirmCallback = null;
     cerrarModal('modal-confirm-delete');
+    if (typeof fn === 'function') fn();
+  });
+
+  // Modal genérico de confirmación
+  document.getElementById('btn-confirm-generic-cancel')?.addEventListener('click', () => {
+    appState.confirmGenericCallback = null;
+    cerrarModal('modal-confirm-generic');
+  });
+
+  document.getElementById('btn-confirm-generic-ok')?.addEventListener('click', () => {
+    const fn = appState.confirmGenericCallback;
+    appState.confirmGenericCallback = null;
+    cerrarModal('modal-confirm-generic');
+    if (typeof fn === 'function') fn(true);
+  });
+
+  // Modal genérico de alerta
+  document.getElementById('btn-alert-generic-ok')?.addEventListener('click', () => {
+    const fn = appState.alertGenericCallback;
+    appState.alertGenericCallback = null;
+    cerrarModal('modal-alert-generic');
     if (typeof fn === 'function') fn();
   });
 
@@ -363,6 +424,28 @@ function inicializarModalesConfirmacion() {
   });
   document.getElementById('modal-relevo-sugerencia')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) cerrarModal('modal-relevo-sugerencia');
+  });
+  
+  // Cerrar modales genéricos al hacer click en backdrop
+  document.getElementById('modal-confirm-generic')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      appState.confirmGenericCallback = null;
+      cerrarModal('modal-confirm-generic');
+    }
+  });
+  document.getElementById('modal-alert-generic')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      appState.alertGenericCallback = null;
+      cerrarModal('modal-alert-generic');
+    }
+  });
+
+  // Modal: programa inexistente al guardar horario
+  document.getElementById('modal-programa-inexistente')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) cerrarModal('modal-programa-inexistente');
+  });
+  document.getElementById('btn-programa-inexistente-cancel')?.addEventListener('click', () => {
+    cerrarModal('modal-programa-inexistente');
   });
 }
 
@@ -404,19 +487,22 @@ function inicializarBorradoTotal() {
   });
 
   btnDelete?.addEventListener('click', () => {
-    const confirmado = window.confirm(
-      '¿Estás seguro de que quieres borrar toda la información? Se eliminarán reemplazos, presentadores, programas, canales y notas.'
-    );
-    if (!confirmado) return;
-    borrarTodaLaInformacion();
+    abrirConfirmacionGenerica(
+      '¿Estás seguro de que quieres borrar toda la información? Se eliminarán reemplazos, presentadores, programas, canales y notas.',
+      (confirmado) => {
+        if (!confirmado) return;
+        borrarTodaLaInformacion();
 
-    if (panel) panel.hidden = true;
-    if (feedback) {
-      feedback.hidden = false;
-      window.setTimeout(() => {
-        feedback.hidden = true;
-      }, 4000);
-    }
+        if (panel) panel.hidden = true;
+        if (feedback) {
+          feedback.hidden = false;
+          window.setTimeout(() => {
+            feedback.hidden = true;
+          }, 4000);
+        }
+      },
+      { titulo: 'Borrar toda la información', textoConfirmar: 'Sí, borrar todo', claseConfirmar: 'btn--danger' }
+    );
   });
 }
 
@@ -679,7 +765,67 @@ function inicializarNavbar() {
   if (menu) menu.dataset.navBound = '1';
 }
 
-function seleccionarSeccion(seccionId) {
+// HISTORIAL DE NAVEGACION (boton "Atras" del navegador/celular)
+let restaurandoDesdeHistorial = false;
+let pushHistorialPendiente = null;
+
+function obtenerEstadoNavegacion() {
+  const n = appState.nav;
+  return {
+    seccion: n.seccion,
+    nivel: n.nivel,
+    anio: n.anio,
+    mes: n.mes,
+    fecha: n.fecha
+  };
+}
+
+function estadosNavegacionIguales(a, b) {
+  return !!a && !!b
+    && a.seccion === b.seccion
+    && a.nivel === b.nivel
+    && a.anio === b.anio
+    && a.mes === b.mes
+    && a.fecha === b.fecha;
+}
+
+// Registra el estado actual en el historial, colapsando varias llamadas
+// sincronas en una sola entrada (evita duplicados al navegar).
+function registrarEstadoHistorial() {
+  if (restaurandoDesdeHistorial) return;
+  if (pushHistorialPendiente) return;
+  pushHistorialPendiente = setTimeout(() => {
+    pushHistorialPendiente = null;
+    if (restaurandoDesdeHistorial) return;
+    const estado = obtenerEstadoNavegacion();
+    if (estadosNavegacionIguales(history.state && history.state.nav, estado)) return;
+    history.pushState({ ondaViva: true, nav: estado }, '');
+  }, 0);
+}
+
+function aplicarEstadoNavegacion(estado) {
+  const base = { seccion: 'seccion-inicio', nivel: 'years', anio: null, mes: null, fecha: null };
+  const destino = { ...base, ...(estado || {}) };
+  appState.nav.seccion = destino.seccion;
+  appState.nav.nivel = destino.nivel;
+  appState.nav.anio = destino.anio ?? null;
+  appState.nav.mes = destino.mes ?? null;
+  appState.nav.fecha = destino.fecha ?? null;
+  seleccionarSeccion(appState.nav.seccion, { sinHistorial: true });
+  cambiarNivel(appState.nav.nivel, { sinHistorial: true });
+}
+
+window.addEventListener('popstate', (e) => {
+  restaurandoDesdeHistorial = true;
+  try {
+    const estado = e.state && e.state.ondaViva ? e.state.nav : null;
+    aplicarEstadoNavegacion(estado);
+  } finally {
+    restaurandoDesdeHistorial = false;
+  }
+});
+
+function seleccionarSeccion(seccionId, opciones = {}) {
   appState.nav.seccion = seccionId;
 
   document.querySelectorAll('.app-section').forEach((sec) => {
@@ -725,6 +871,8 @@ function seleccionarSeccion(seccionId) {
   if (seccionId === 'seccion-anio-detalle') {
     ajustarTopHeaderAnio();
   }
+
+  if (!opciones.sinHistorial) registrarEstadoHistorial();
 }
 
 // Relevos por año
@@ -749,7 +897,7 @@ function inicializarControlAnios() {
     e.preventDefault();
     const anio = Number(inputYear?.value);
     if (!Number.isInteger(anio) || anio < 1900 || anio > 9999) {
-      alert('Por favor, escribe un año correcto (entre 1900 y 9999).');
+      abrirAlertaGenerica('Por favor, escribe un año correcto (entre 1900 y 9999).');
       return;
     }
 
@@ -842,9 +990,11 @@ function renderizarVistaMeses(anio) {
     const card = document.createElement('article');
     card.className = 'month-card';
     card.dataset.month = String(mesNum);
+    const puedeAgregarMes = p2EstaFechaEnRango(`${anio}-${String(mesNum).padStart(2, '0')}-01`);
     card.innerHTML = `
       <header class="month-card__header">
         <h3 class="month-card__title">${MESES_NOMBRE[idx]} ${anio}</h3>
+        ${puedeAgregarMes ? `<button type="button" class="btn btn--primary btn--sm month-card__add-relevo" data-mes="${mesNum}" data-anio="${anio}" aria-label="Agregar reemplazo en ${MESES_NOMBRE[idx]} ${anio}">+ Agregar reemplazo</button>` : ''}
       </header>
       <p class="month-card__summary">${relevosMes.length} reemplazo${relevosMes.length === 1 ? '' : 's'} · ${diasConRelevos} día${diasConRelevos === 1 ? '' : 's'} con registros</p>
       <div class="mini-calendar__weekdays">
@@ -866,6 +1016,19 @@ function renderizarVistaMeses(anio) {
       }
     });
 
+    // Botón para agregar reemplazo en el mes
+    card.querySelector('.month-card__add-relevo')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        const { minISO } = p2CalcularRangoFechas();
+        // Usar el primer día del mes como fecha por defecto
+        const fechaDefault = `${anio}-${String(mesNum).padStart(2, '0')}-01`;
+        p2AbrirModalRelevo(fechaDefault, false, minISO);
+      } catch (error) {
+        console.error('Error in month card add button click:', error);
+      }
+    });
+
     grid.appendChild(card);
   }
 }
@@ -874,10 +1037,17 @@ function renderizarVistaMeses(anio) {
 function renderizarDetalleAnio(anio) {
   const content = document.getElementById('anio-detalle-content');
   const titleEl = document.getElementById('anio-detalle-title');
+  const btnAddAnioDetalle = document.getElementById('btn-add-relevo-anio-detalle');
   if (!content) return;
 
   if (titleEl) titleEl.textContent = String(anio);
   content.innerHTML = '';
+
+  // Mostrar/ocultar botón de agregar reemplazo en el header del año
+  if (btnAddAnioDetalle) {
+    const puedeAgregarAnio = p2EstaFechaEnRango(`${anio}-01-01`);
+    btnAddAnioDetalle.hidden = !puedeAgregarAnio;
+  }
 
   const grid = document.createElement('div');
   grid.className = 'anio-detalle-grid';
@@ -906,9 +1076,11 @@ function renderizarDetalleAnio(anio) {
     const card = document.createElement('article');
     card.className = 'month-card';
     card.dataset.month = String(mesNum);
+    const puedeAgregarMes = p2EstaFechaEnRango(`${anio}-${String(mesNum).padStart(2, '0')}-01`);
     card.innerHTML = `
       <header class="month-card__header">
         <h3 class="month-card__title">${MESES_NOMBRE[idx]} ${anio}</h3>
+        ${puedeAgregarMes ? `<button type="button" class="btn btn--primary btn--sm month-card__add-relevo" data-mes="${mesNum}" data-anio="${anio}" aria-label="Agregar reemplazo en ${MESES_NOMBRE[idx]} ${anio}">+ Agregar reemplazo</button>` : ''}
       </header>
       <p class="month-card__summary">${relevosMes.length} reemplazo${relevosMes.length === 1 ? '' : 's'} · ${diasConRelevos} día${diasConRelevos === 1 ? '' : 's'} con registros</p>
       <div class="mini-calendar__weekdays">
@@ -927,6 +1099,18 @@ function renderizarDetalleAnio(anio) {
         appState.nav.mes = mesNum;
         appState.nav.fecha = cell.dataset.date;
         cambiarNivel('day-detail');
+      }
+    });
+
+    // Botón para agregar reemplazo en el mes
+    card.querySelector('.month-card__add-relevo')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      try {
+        const { minISO } = p2CalcularRangoFechas();
+        const fechaDefault = `${anio}-${String(mesNum).padStart(2, '0')}-01`;
+        p2AbrirModalRelevo(fechaDefault, false, minISO);
+      } catch (error) {
+        console.error('Error in year detail month card add button click:', error);
       }
     });
 
@@ -980,9 +1164,13 @@ function mostrarVentanaSinRelevos(fechaISO) {
   if (btnAdd) {
     btnAdd.hidden = !puedeAgregar;
     btnAdd.onclick = () => {
-      cerrarModal('modal-dia-sin-relevos');
-      const { minISO } = p2CalcularRangoFechas();
-      p2AbrirModalRelevo(fechaISO, false, minISO);
+      try {
+        cerrarModal('modal-dia-sin-relevos');
+        const { minISO } = p2CalcularRangoFechas();
+        p2AbrirModalRelevo(fechaISO, false, minISO, true);
+      } catch (error) {
+        console.error('Error in dia-sin-relevos add button click:', error);
+      }
     };
   }
 
@@ -1021,8 +1209,12 @@ function renderizarDetalleDiaNuevaSeccion(fechaISO) {
   content.appendChild(list);
 
   header.querySelector('#btn-add-relevo-dia-detalle')?.addEventListener('click', () => {
-    const { minISO } = p2CalcularRangoFechas();
-    p2AbrirModalRelevo(fechaISO, false, minISO);
+    try {
+      const { minISO } = p2CalcularRangoFechas();
+      p2AbrirModalRelevo(fechaISO, false, minISO, true);
+    } catch (error) {
+      console.error('Error in dia-detalle add button click:', error);
+    }
   });
 
   if (items.length === 0) {
@@ -1116,14 +1308,16 @@ function crearTarjetaRelevo(relevo, tpl) {
   btnSugerirRelevo?.addEventListener('click', () => {
     const candidato = sugerirRelevo(relevo);
     if (!candidato) {
-      alert('No hay presentadores libres esta semana. Cada uno ya tiene el máximo de 3 reemplazos asignados.');
+      abrirAlertaGenerica('No hay presentadores libres esta semana. Cada uno ya tiene el máximo de 3 reemplazos asignados.');
       return;
     }
-    if (confirm(`Sugerencia disponible: ${candidato}. ¿Deseas asignarlo a este reemplazo?`)) {
-      relevo.relevo = candidato;
-      guardarDB();
-      refrescarTodo();
-    }
+    abrirConfirmacionGenerica(`Sugerencia disponible: ${candidato}. ¿Deseas asignarlo a este reemplazo?`, (confirmado) => {
+      if (confirmado) {
+        relevo.relevo = candidato;
+        guardarDB();
+        refrescarTodo();
+      }
+    });
   });
 
   card.querySelector('[data-action="delete-relevo"]')?.addEventListener('click', () => {
@@ -1161,6 +1355,8 @@ function refrescarTodo() {
   admRenderizarDetalleBorrado();
   admRenderizarPapelera();
   p4cfRenderGrilla();
+  poblarSelectProgramaFiltro();
+  mostrarAlertasPendientesHoyManana();
 }
 
 // Sincronizar estado de relevo
@@ -1175,7 +1371,7 @@ function p2ActualizarEstadoRelevo(relevoId, estado) {
 }
 
 // Breadcrumbs y jerarquia
-function cambiarNivel(nivel) {
+function cambiarNivel(nivel, opciones = {}) {
   if (nivel === 'years') {
     appState.nav.anio = null;
     appState.nav.mes = null;
@@ -1206,7 +1402,30 @@ function cambiarNivel(nivel) {
   const seccionRelevos = document.getElementById('seccion-relevos');
   const bloqueAgregarRelevo = document.getElementById('bloque-agregar-relevo');
 
-  if (nivel === 'day-detail') {
+  // Las subvistas de Relevos SOLO deben mostrarse cuando la seccion activa
+  // es Relevos. Si la seccion activa es otra (Inicio, Canales, Locutores,
+  // Respaldo...), se ocultan todas para que "Relevos" nunca se cuele.
+  const seccionActivaEsRelevos = appState.nav.seccion === 'seccion-relevos';
+
+  const ocultarSubvistasRelevos = () => {
+    if (seccionDiaDetalle) {
+      seccionDiaDetalle.hidden = true;
+      seccionDiaDetalle.classList.remove('is-active');
+    }
+    if (seccionAnioDetalle) {
+      seccionAnioDetalle.hidden = true;
+      seccionAnioDetalle.classList.remove('is-active');
+    }
+    if (seccionRelevos) {
+      seccionRelevos.hidden = true;
+      seccionRelevos.classList.remove('is-active');
+    }
+    if (bloqueAgregarRelevo) bloqueAgregarRelevo.hidden = true;
+  };
+
+  if (!seccionActivaEsRelevos) {
+    ocultarSubvistasRelevos();
+  } else if (nivel === 'day-detail') {
     if (seccionDiaDetalle) {
       seccionDiaDetalle.hidden = false;
       seccionDiaDetalle.classList.add('is-active');
@@ -1260,6 +1479,8 @@ function cambiarNivel(nivel) {
   if (nivel === 'months' && appState.nav.anio) renderizarVistaMeses(appState.nav.anio);
 
   renderizarBreadcrumbs();
+
+  if (!opciones.sinHistorial) registrarEstadoHistorial();
 }
 
 function renderizarBreadcrumbs() {
@@ -1318,19 +1539,26 @@ function inicializarBuscador() {
   const radios = document.querySelectorAll('input[name="searchMode"]');
   const btnClear = document.getElementById('btn-limpiar-busqueda');
   const btnClose = document.getElementById('btn-cerrar-resultados');
+  const btnAddSearch = document.getElementById('btn-add-relevo-search');
 
   btnToggle?.addEventListener('click', () => {
     const expandido = btnToggle.getAttribute('aria-expanded') === 'true';
     btnToggle.setAttribute('aria-expanded', String(!expandido));
     form.hidden = expandido;
-    if (!expandido) form.querySelector('input, select, textarea')?.focus();
+    if (!expandido) {
+      form.querySelector('input, select, textarea')?.focus();
+      poblarSelectProgramaFiltro();
+    }
   });
 
   radios.forEach((radio) => {
     radio.addEventListener('change', () => {
       const modo = radio.value;
       document.querySelectorAll('[data-search-group]').forEach((grupo) => {
-        const visible = grupo.getAttribute('data-search-group') === modo;
+        const grupoTipo = grupo.getAttribute('data-search-group');
+        // Los filtros adicionales (programa, estado, rango) siempre permanecen visibles
+        const esAdicional = ['programa', 'estado', 'rango'].includes(grupoTipo);
+        const visible = esAdicional || grupoTipo === modo;
         grupo.hidden = !visible;
         grupo.classList.toggle('is-visible', visible);
       });
@@ -1347,6 +1575,15 @@ function inicializarBuscador() {
     const box = document.getElementById('search-results-container');
     if (box) box.hidden = true;
   });
+
+  btnAddSearch?.addEventListener('click', () => {
+    try {
+      const { minISO } = p2CalcularRangoFechas();
+      p2AbrirModalRelevo(p2FormatearISO(new Date()), false, minISO);
+    } catch (error) {
+      console.error('Error in search results add button click:', error);
+    }
+  });
 }
 
 function ejecutarBusquedaMultifiltro() {
@@ -1357,7 +1594,30 @@ function ejecutarBusquedaMultifiltro() {
   if (modo === 'nombre') hallazgos = filtrarPorNombre();
   if (modo === 'hora') hallazgos = filtrarPorHora();
 
+  // Aplicar filtros adicionales (programa, estado, rango de fechas)
+  hallazgos = aplicarFiltrosAdicionales(hallazgos);
+
   mostrarResultadosBusqueda(hallazgos);
+}
+
+function aplicarFiltrosAdicionales(lista) {
+  const programa = (document.getElementById('search-programa')?.value || '').trim();
+  const estado = (document.getElementById('search-estado')?.value || '').trim();
+  const desde = (document.getElementById('search-desde')?.value || '').trim();
+  const hasta = (document.getElementById('search-hasta')?.value || '').trim();
+
+  if (!programa && !estado && !desde && !hasta) return lista;
+
+  return lista.filter((rel) => {
+    if (programa && (rel.programa || '').toLowerCase() !== programa.toLowerCase()) return false;
+    if (estado && rel.estado !== estado) return false;
+    if (desde || hasta) {
+      const rFecha = rel.fecha;
+      if (desde && rFecha < desde) return false;
+      if (hasta && rFecha > hasta) return false;
+    }
+    return true;
+  });
 }
 
 // Barra de busqueda por fecha
@@ -1414,11 +1674,30 @@ function mostrarResultadosBusqueda(hallazgos) {
   const count = document.getElementById('search-results-count');
   const list = document.getElementById('search-results-list');
   const tpl = document.getElementById('template-relevo-card');
+  const btnAddSearch = document.getElementById('btn-add-relevo-search');
   if (!box || !list) return;
 
   box.hidden = false;
   if (count) count.textContent = String(hallazgos.length);
   list.innerHTML = '';
+
+  // Mostrar botón de agregar reemplazo en los resultados de búsqueda
+  if (btnAddSearch) {
+    const modo = document.querySelector('input[name="searchMode"]:checked')?.value || 'fecha';
+    let fechaReferencia = null;
+    if (modo === 'fecha') {
+      const diaStr = (document.getElementById('search-dia')?.value || '').trim();
+      const mesStr = (document.getElementById('search-mes')?.value || '').trim();
+      const anioStr = (document.getElementById('search-anio')?.value || '').trim();
+      const hoy = new Date();
+      const dia = diaStr ? Number(diaStr) : hoy.getDate();
+      const mes = mesStr ? Number(mesStr) : hoy.getMonth() + 1;
+      const anio = anioStr ? Number(anioStr) : hoy.getFullYear();
+      fechaReferencia = `${anio}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+    }
+    const puedeAgregar = fechaReferencia ? p2EstaFechaEnRango(fechaReferencia) : true;
+    btnAddSearch.hidden = !puedeAgregar;
+  }
 
   if (hallazgos.length === 0) {
     const empty = document.createElement('p');
@@ -1457,9 +1736,7 @@ function editarRelevo(relevoId) {
   if (!actual) return;
 
   if (!puedeEditarRelevo(actual.fecha)) {
-    alert(
-      'No se puede editar este reemplazo porque tiene más de 1 mes de antigüedad.'
-    );
+    abrirAlertaGenerica('No se puede editar este reemplazo porque tiene más de 1 mes de antigüedad.');
     return;
   }
 
@@ -1536,7 +1813,7 @@ function editarRelevo(relevoId) {
     const cruces = p2ObtenerCrucesRelevo(appState.db, editado, actual.id);
     const crucePersona = cruces.find((item) => item.mismaPersona);
     if (crucePersona) {
-      alert(`No se puede guardar: ${crucePersona.relevo.titular} o ${crucePersona.relevo.relevo} ya tiene otro reemplazo en ese horario el ${editado.fecha}.`);
+      abrirAlertaGenerica(`No se puede guardar: ${crucePersona.relevo.titular} o ${crucePersona.relevo.relevo} ya tiene otro reemplazo en ese horario el ${editado.fecha}.`);
       form.addEventListener('submit', onSubmit);
       return;
     }
@@ -1544,10 +1821,17 @@ function editarRelevo(relevoId) {
       const resumenCruces = cruces.map(({ relevo: item, mismoPrograma }) =>
         `${item.horaInicio}-${item.horaFin} · ${item.programa}${mismoPrograma ? ' (mismo programa)' : ''}`
       ).join('\n');
-      if (!confirm(`El reemplazo se cruza con otro horario:\n${resumenCruces}\n¿Guardar de todas formas?`)) {
-        form.addEventListener('submit', onSubmit);
-        return;
-      }
+      abrirConfirmacionGenerica(`El reemplazo se cruza con otro horario:\n${resumenCruces}\n¿Guardar de todas formas?`, (confirmado) => {
+        if (!confirmado) {
+          form.addEventListener('submit', onSubmit);
+          return;
+        }
+        Object.assign(actual, editado);
+        guardarDB();
+        refrescarTodo();
+        cerrarModal('modal-editar-relevo');
+      });
+      return;
     }
 
     Object.assign(actual, editado);
@@ -1637,6 +1921,22 @@ function inicializarAnioDetalle() {
   document.getElementById('btn-volver-anio-detalle')?.addEventListener('click', () => {
     cambiarNivel('years');
   });
+
+  // Botón para agregar reemplazo en el detalle del año
+  const btnAddAnioDetalle = document.getElementById('btn-add-relevo-anio-detalle');
+  if (btnAddAnioDetalle) {
+    btnAddAnioDetalle.addEventListener('click', () => {
+      try {
+        const { minISO } = p2CalcularRangoFechas();
+        // Usar el 1 de enero del año seleccionado como fecha por defecto
+        const anio = appState.nav.anio || new Date().getFullYear();
+        const fechaDefault = `${anio}-01-01`;
+        p2AbrirModalRelevo(fechaDefault, false, minISO);
+      } catch (error) {
+        console.error('Error in year detail add button click:', error);
+      }
+    });
+  }
 }
 
 function integrarFormularioEnSeccionRelevos() {
@@ -1678,6 +1978,13 @@ document.addEventListener('DOMContentLoaded', () => {
     try { renderizarBreadcrumbs(); } catch (e) { console.warn('renderizarBreadcrumbs failed:', e); }
     try { p4ActualizarMonitores(); } catch (e) { console.warn('p4ActualizarMonitores failed:', e); }
     try { refrescarTodo(); } catch (e) { console.warn('refrescarTodo startup failed:', e); }
+    try { seleccionarSeccion('seccion-inicio'); } catch (e) { console.warn('seleccionarSeccion startup failed:', e); }
+    try { cambiarNivel('years'); } catch (e) { console.warn('cambiarNivel startup failed:', e); }
+    // Estado base del historial: permite que "Atras" vuelva a la app
+    // en lugar de salir de la pagina en el primer nivel.
+    try {
+      history.replaceState({ ondaViva: true, nav: obtenerEstadoNavegacion() }, '');
+    } catch (e) { console.warn('history.replaceState startup failed:', e); }
   } catch (e) {
     console.error('Error en inicializacion principal:', e);
   }
@@ -1717,7 +2024,7 @@ let p2FechaLimiteAjenoASemana = '';
 
 // VISTA DEL REGISTRO SEMANAL
 let p2ModoVista = 'bars';
-let p2TipoGrafica = 'lineas';
+let p2TipoGrafica = 'barras';
 let p2DatosGraficaSemana = [];
 
 function p2AplicarVistaSemana() {
@@ -2680,53 +2987,68 @@ function p2AutocompletarDesdeFranja() {
   p4ActualizarAvisoCrucesRelevo();
 }
 
-function p2AbrirModalRelevo(fechaISO, esAjenoASemana = false, minFecha = null) {
-  const dialog = document.getElementById('modal-agregar-relevo');
-  const form = document.getElementById('form-agregar-relevo');
-  const inputFecha = document.getElementById('relevo-fecha');
-  const fechaModal = document.getElementById('relevo-modal-date');
-  const btnToggleForm = document.getElementById('btn-toggle-relevo-form');
-  const estadoSemana = document.getElementById('weekly-reliefs-status');
-  const tituloModal = document.getElementById('heading-agregar-relevo-modal');
-  if (!dialog || !form || !inputFecha) return;
-
-  p2ModoAjenoASemana = !!esAjenoASemana;
-  p2FechaLimiteAjenoASemana = p2ModoAjenoASemana ? fechaISO : '';
-
-  p2LimpiarFormulario();
-  inputFecha.value = fechaISO;
-  if (p2ModoAjenoASemana) {
-    // NUEVO RELEVO AJENO A LA SEMANA: fecha editable desde el domingo en adelante
-    inputFecha.readOnly = false;
-    inputFecha.min = fechaISO;
-    if (tituloModal) tituloModal.textContent = 'Nuevo reemplazo ajeno a la semana';
-  } else {
-    inputFecha.readOnly = false;
-    const { minISO, maxISO } = p2CalcularRangoFechas();
-    if (minFecha) {
-      inputFecha.min = minFecha;
-    } else {
-      inputFecha.min = minISO;
+function p2AbrirModalRelevo(fechaISO, esAjenoASemana = false, minFecha = null, bloquearFecha = false) {
+  try {
+    const dialog = document.getElementById('modal-agregar-relevo');
+    const form = document.getElementById('form-agregar-relevo');
+    const inputFecha = document.getElementById('relevo-fecha');
+    const fechaModal = document.getElementById('relevo-modal-date');
+    const btnToggleForm = document.getElementById('btn-toggle-relevo-form');
+    const estadoSemana = document.getElementById('weekly-reliefs-status');
+    const tituloModal = document.getElementById('heading-agregar-relevo-modal');
+    if (!dialog || !form || !inputFecha) {
+      console.error('p2AbrirModalRelevo: Required elements not found');
+      return;
     }
-    inputFecha.max = maxISO;
-    if (tituloModal) tituloModal.textContent = 'Nuevo reemplazo';
+
+    p2ModoAjenoASemana = !!esAjenoASemana;
+    p2FechaLimiteAjenoASemana = p2ModoAjenoASemana ? fechaISO : '';
+
+    p2LimpiarFormulario();
+    inputFecha.value = fechaISO;
+    if (p2ModoAjenoASemana) {
+      // NUEVO RELEVO AJENO A LA SEMANA: fecha editable desde el domingo en adelante
+      inputFecha.readOnly = false;
+      inputFecha.min = fechaISO;
+      if (tituloModal) tituloModal.textContent = 'Nuevo reemplazo ajeno a la semana';
+    } else if (bloquearFecha) {
+      // Reemplazo semanal: día bloqueado al día seleccionado
+      inputFecha.readOnly = true;
+      const { minISO, maxISO } = p2CalcularRangoFechas();
+      inputFecha.min = minISO;
+      inputFecha.max = maxISO;
+      if (tituloModal) tituloModal.textContent = 'Nuevo reemplazo';
+    } else {
+      // Comportamiento original: fecha editable dentro del rango
+      inputFecha.readOnly = false;
+      const { minISO, maxISO } = p2CalcularRangoFechas();
+      if (minFecha) {
+        inputFecha.min = minFecha;
+      } else {
+        inputFecha.min = minISO;
+      }
+      inputFecha.max = maxISO;
+      if (tituloModal) tituloModal.textContent = 'Nuevo reemplazo';
+    }
+    p2SincronizarCatalogos();
+    if (fechaModal) {
+      const fecha = p2ParsearISO(fechaISO);
+      const textoFecha = new Intl.DateTimeFormat('es', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric'
+      }).format(fecha);
+      fechaModal.textContent = `${textoFecha.charAt(0).toLocaleUpperCase()}${textoFecha.slice(1)}`;
+    }
+    if (estadoSemana) estadoSemana.hidden = true;
+    p2ActualizarHorariosPorCanal();
+    if (!dialog.open) dialog.showModal();
+    btnToggleForm?.setAttribute('aria-expanded', 'true');
+    document.getElementById('relevo-canal')?.focus();
+  } catch (error) {
+    console.error('Error in p2AbrirModalRelevo:', error);
   }
-  p2SincronizarCatalogos();
-  if (fechaModal) {
-    const fecha = p2ParsearISO(fechaISO);
-    const textoFecha = new Intl.DateTimeFormat('es', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric'
-    }).format(fecha);
-    fechaModal.textContent = `${textoFecha.charAt(0).toLocaleUpperCase()}${textoFecha.slice(1)}`;
-  }
-  if (estadoSemana) estadoSemana.hidden = true;
-  p2ActualizarHorariosPorCanal();
-  if (!dialog.open) dialog.showModal();
-  btnToggleForm?.setAttribute('aria-expanded', 'true');
-  document.getElementById('relevo-canal')?.focus();
 }
 
 function p2CerrarModalRelevo() {
@@ -2796,7 +3118,7 @@ function p2RenderizarRelevosSemana() {
     fechaDia.setDate(inicio.getDate() + offset);
     const fechaISO = p2FormatearISO(fechaDia);
     const registrosDia = relevos.filter((rel) => rel.fecha === fechaISO);
-    conteos.push({ etiqueta: nombre, valor: registrosDia.length });
+    conteos.push({ etiqueta: nombre, valor: registrosDia.length, fecha: fechaISO });
     const tablaId = `weekly-reliefs-table-${fechaISO}`;
     const hoyISO = p2FormatearISO(new Date());
     const abierto = diasAbiertos.size === 0 ? fechaISO === hoyISO : diasAbiertos.has(fechaISO);
@@ -2927,7 +3249,21 @@ function p2RenderizarRelevosSemana() {
   p2DatosGraficaSemana = conteos;
   p2AplicarVistaSemana();
 
-  if (emptyEl) emptyEl.hidden = relevos.length > 0;
+  if (emptyEl) {
+    emptyEl.hidden = relevos.length > 0;
+    // Botón para agregar reemplazo cuando la semana está vacía
+    const btnAddWeeklyEmpty = document.getElementById('btn-add-relevo-weekly-empty');
+    if (btnAddWeeklyEmpty) {
+      btnAddWeeklyEmpty.onclick = () => {
+        try {
+          const { minISO } = p2CalcularRangoFechas();
+          p2AbrirModalRelevo(p2FormatearISO(new Date()), false, minISO);
+        } catch (error) {
+          console.error('Error in weekly empty add button click:', error);
+        }
+      };
+    }
+  }
 }
 
 // Estado y navegación del wizard de relevo
@@ -3121,12 +3457,16 @@ function inicializarParte2AgregarRelevo() {
   form.addEventListener('reset', () => window.setTimeout(p2ReiniciarEstadoAutocompletado, 0));
 
   btnToggleForm?.addEventListener('click', () => {
-    // Nuevo relevo: abre el modal con la fecha de hoy como predeterminada
-    // Fecha mínima: 1 mes atrás desde hoy
-    const hoy = new Date();
-    const fechaISO = p2FormatearISO(hoy);
-    const { minISO } = p2CalcularRangoFechas(hoy);
-    p2AbrirModalRelevo(fechaISO, false, minISO);
+    try {
+      // Nuevo relevo: abre el modal con la fecha de hoy como predeterminada
+      // Fecha mínima: 1 mes atrás desde hoy
+      const hoy = new Date();
+      const fechaISO = p2FormatearISO(hoy);
+      const { minISO } = p2CalcularRangoFechas(hoy);
+      p2AbrirModalRelevo(fechaISO, false, minISO);
+    } catch (error) {
+      console.error('Error in main toggle button click:', error);
+    }
   });
   btnCerrarModal?.addEventListener('click', p2CerrarModalRelevo);
   dialog?.addEventListener('close', () => btnToggleForm?.setAttribute('aria-expanded', 'false'));
@@ -3137,8 +3477,12 @@ function inicializarParte2AgregarRelevo() {
     const boton = event.target.closest('button[data-action]');
     if (!boton) return;
     if (boton.dataset.action === 'add-relief') {
-      const { minISO } = p2CalcularRangoFechas();
-      p2AbrirModalRelevo(boton.dataset.date, false, minISO);
+      try {
+        const { minISO } = p2CalcularRangoFechas();
+        p2AbrirModalRelevo(boton.dataset.date, false, minISO, true);
+      } catch (error) {
+        console.error('Error in table add button click:', error);
+      }
       return;
     }
     if (boton.dataset.action === 'toggle-day') {
@@ -3203,14 +3547,27 @@ function inicializarParte2AgregarRelevo() {
       const resumenCruces = crucesHorario.map(({ relevo, mismoPrograma }) =>
         `${relevo.horaInicio}–${relevo.horaFin} · ${relevo.programa}${mismoPrograma ? ' (mismo programa)' : ''}`
       ).join('\n');
-      if (!window.confirm(`Hay otro reemplazo que se cruza en esta fecha:\n${resumenCruces}\n¿Deseas guardar de todas formas?`)) {
-        return;
-      }
-    }
-
-    const crucesProgramacion = p4BuscarCrucesEnVivo(db, datos);
-    if (crucesProgramacion.length > 0
-      && !window.confirm(p4FormatearAvisoCruces(datos, crucesProgramacion))) {
+      abrirConfirmacionGenerica(
+        `Hay otro reemplazo que se cruza en esta fecha:\n${resumenCruces}\n¿Deseas guardar de todas formas?`,
+        (confirmado) => {
+          if (!confirmado) return;
+          
+          const crucesProgramacion = p4BuscarCrucesEnVivo(db, datos);
+          if (crucesProgramacion.length > 0) {
+            abrirConfirmacionGenerica(
+              p4FormatearAvisoCruces(datos, crucesProgramacion),
+              (confirmado2) => {
+                if (!confirmado2) return;
+                continuarGuardadoRelevo(datos, form);
+              },
+              { titulo: 'Advertencia de cruce en vivo', textoConfirmar: 'Continuar', claseConfirmar: 'btn--danger' }
+            );
+          } else {
+            continuarGuardadoRelevo(datos, form);
+          }
+        },
+        { titulo: 'Cruce de horario', textoConfirmar: 'Guardar de todas formas', claseConfirmar: 'btn--danger' }
+      );
       return;
     }
 
@@ -3321,6 +3678,92 @@ function inicializarParte2AgregarRelevo() {
       p2MostrarPasoRelevo(p2PasoActualRelevo);
     }
   });
+
+  // Permitir volver a un paso anterior haciendo clic en su pestana
+  form.querySelectorAll('.wizard-step').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (btn.disabled) return;
+      const paso = Number(btn.dataset.step);
+      if (!Number.isInteger(paso) || paso < 1) return;
+      p2PasoActualRelevo = paso;
+      p2MostrarPasoRelevo(paso);
+    });
+  });
+
+  function continuarGuardadoRelevo(datos, form) {
+    if (datos.relevo) {
+      // 1. Validación: choque de horario del suplente en la programación de canales (programa propio)
+      const choquePrograma = p2VerificarChoqueHorarioSuplente(db, datos.relevo, datos.fecha, datos.horaInicio, datos.horaFin);
+      if (choquePrograma) {
+        const mensaje = `${datos.relevo} tiene programado el programa ${choquePrograma.programa}, no puedes ponerlo como reemplazo.`;
+        document.getElementById('conflicto-message').textContent = mensaje;
+        abrirModal('modal-relevo-conflicto');
+        return;
+      }
+
+      // 2. Validación: ya asignado como suplente en ese mismo momento
+      const suplenteExistente = p2VerificarSuplenteExistente(db, datos.relevo, datos.fecha, datos.horaInicio, datos.horaFin);
+      if (suplenteExistente) {
+        const mensaje = `${datos.relevo} ya está cubriendo como reemplazo en ese mismo momento (${suplenteExistente.fecha} ${suplenteExistente.horaInicio}–${suplenteExistente.horaFin}, ${suplenteExistente.programa}), no puede volver a asignarse.`;
+        document.getElementById('conflicto-message').textContent = mensaje;
+        abrirModal('modal-relevo-conflicto');
+        return;
+      }
+
+      // 3. Sugerencia de equidad semanal
+      const sugerenciaEquidad = p2ObtenerSugerenciaEquidad(db, datos);
+      if (sugerenciaEquidad) {
+        document.getElementById('sugerencia-message').textContent = `Te sugerimos poner a ${sugerenciaEquidad} para que sea equitativo.`;
+        const modalSugerencia = document.getElementById('modal-relevo-sugerencia');
+        const btnAceptar = document.getElementById('btn-aceptar-sugerencia');
+        const btnRechazar = document.getElementById('btn-rechazar-sugerencia');
+
+        const cerrarYSeguir = () => {
+          cerrarModal('modal-relevo-sugerencia');
+          guardarYcerrar();
+        };
+        const cerrarYAceptar = () => {
+          cerrarModal('modal-relevo-sugerencia');
+          datos.relevo = sugerenciaEquidad;
+          guardarYcerrar();
+        };
+
+        // Limpiar listeners previos
+        const nuevoBtnAceptar = btnAceptar.cloneNode(true);
+        const nuevoBtnRechazar = btnRechazar.cloneNode(true);
+        btnAceptar.parentNode.replaceChild(nuevoBtnAceptar, btnAceptar);
+        btnRechazar.parentNode.replaceChild(nuevoBtnRechazar, btnRechazar);
+
+        nuevoBtnAceptar.addEventListener('click', cerrarYAceptar);
+        nuevoBtnRechazar.addEventListener('click', cerrarYSeguir);
+
+        abrirModal('modal-relevo-sugerencia');
+        return;
+      }
+    }
+    guardarYcerrar();
+  }
+
+  function guardarYcerrar() {
+    const guardado = p2GuardarRelevoEnCalendario(datos);
+    p2MostrarToastGuardado();
+    form.reset();
+    p2LimpiarErroresCampos();
+    p2ReiniciarEstadoAutocompletado();
+    p2ConfigurarInputFecha();
+    p2RenderizarRelevosSemana();
+    p2SincronizarCatalogos();
+    p3RenderizarPresentadores();
+    p4RenderizarTablaOficial(p4CargarDB());
+    p5ActualizarEstadisticas();
+    p2OcultarRetroalimentacion();
+    p2CerrarModalRelevo();
+    const estadoSemana = document.getElementById('weekly-reliefs-status');
+    if (estadoSemana) {
+      estadoSemana.textContent = `Reemplazo guardado correctamente en ${guardado.resumenUbicacion}.`;
+      estadoSemana.hidden = false;
+    }
+  }
 
 }
 
@@ -4315,22 +4758,23 @@ function p3AgregarOActualizarPresentador({ nombre, programa, franja, franjaHorar
   if (actual) {
     const programas = p3ObtenerProgramasPresentador(actual);
     if (!programas.some((item) => item.toLocaleLowerCase() === programaNombre.toLocaleLowerCase())) {
-      const confirmarMismaPersona = window.confirm(
-        `${actual.nombre} ya está asociado con ${programas.join(', ')}. ¿Es la misma persona y también presenta ${programaNombre}?`
-      );
-      if (!confirmarMismaPersona) {
-        alert('Por favor, usa un nombre diferente para esta persona.');
-        return false;
-      }
-      if (actual) {
-        const programasActuales = p3ObtenerProgramasPresentador(actual);
-        if (!programasActuales.some((item) => item.toLocaleLowerCase() === programaNombre.toLocaleLowerCase())) {
+      abrirConfirmacionGenerica(
+        `${actual.nombre} ya está asociado con ${programas.join(', ')}. ¿Es la misma persona y también presenta ${programaNombre}?`,
+        (confirmarMismaPersona) => {
+          if (!confirmarMismaPersona) {
+            abrirAlertaGenerica('Por favor, usa un nombre diferente para esta persona.');
+            return false;
+          }
+          if (actual) {
+            const programasActuales = p3ObtenerProgramasPresentador(actual);
+            if (!programasActuales.some((item) => item.toLocaleLowerCase() === programaNombre.toLocaleLowerCase())) {
           programasActuales.push(programaNombre);
           actual.programas = programasActuales;
           actual.programa = programasActuales.join(', ');
         }
       }
-    }
+    });
+  }
     if (bloque) {
       bloque.titular = nombreFinal;
       actual.horarios = Array.isArray(actual.horarios) ? actual.horarios : [];
@@ -4981,7 +5425,7 @@ function p3GuardarEdicionPresentador(presenterId, nombre, programa, franja, avat
     && presentador.nombre.trim().toLocaleLowerCase() === nombre.toLocaleLowerCase()
   );
   if (duplicado) {
-    alert(`Ya hay un presentador con el nombre "${duplicado.nombre}". Usa un nombre distinto para diferenciarlo.`);
+    abrirAlertaGenerica(`Ya hay un presentador con el nombre "${duplicado.nombre}". Usa un nombre distinto para diferenciarlo.`);
     return false;
   }
 
@@ -5452,7 +5896,7 @@ function p3RenderizarProgramas() {
             <span class="presenter-card__name" data-field="program-name"></span>
             <span class="presenter-card__program" data-field="program-summary"></span>
           </span>
-          <span class="presenter-card__plus" aria-hidden="true">👁</span>
+          <span class="presenter-card__plus" aria-hidden="true">??</span>
         </button>
       </header>
       <div class="presenter-card__details program-card__details" hidden>
@@ -5549,7 +5993,7 @@ function p3RenderizarPresentadores() {
             <h4 class="presenter-card__name" data-field="nombre"></h4>
             <p class="presenter-card__program" data-field="programa"></p>
             </span>
-            <span class="presenter-card__plus" aria-hidden="true">👁</span>
+            <span class="presenter-card__plus" aria-hidden="true">??</span>
           </button>
         </header>
         <div class="presenter-card__details" hidden>
@@ -5829,7 +6273,7 @@ const P5_BASE_DB = {
 };
 
 let p5ModoVistaActual = 'bars';
-let p5TipoGrafica = 'lineas';
+let p5TipoGrafica = 'barras';
 let p5InformacionExpandida = false;
 
 // Estado y localStorage
@@ -6198,17 +6642,37 @@ function p5ConstruirBarras(containerId, filas, formatearEtiquetaValor) {
       const val = Number(f.valor) || 0;
       const pct = Math.min(100, Math.round((Math.abs(val) / maxAbs) * 100));
       const textoValor = formatearEtiquetaValor(val);
+      const fecha = f.fecha || '';
+      const btnAdd = fecha
+        ? `<button type="button" class="chart-add-btn" data-action="add-relief" data-date="${fecha}" aria-label="Agregar reemplazo para ${f.etiqueta}">+</button>`
+        : '';
       return `
         <div class="hbar-row" data-value="${val}">
           <span class="hbar-row__label">${f.etiqueta}</span>
           <div class="hbar-row__track">
             <div class="hbar-row__fill" style="width: ${pct}%;"></div>
           </div>
-          <span class="hbar-row__value">${textoValor}</span>
+          <span class="hbar-row__value">${textoValor} ${btnAdd}</span>
         </div>
       `;
     })
     .join('');
+  
+  // Add event listeners for the "+" buttons
+  chart.querySelectorAll('.chart-add-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      try {
+        e.stopPropagation();
+        const fechaISO = btn.dataset.date;
+        if (fechaISO && typeof p2AbrirModalRelevo === 'function') {
+          const { minISO } = p2CalcularRangoFechas();
+          p2AbrirModalRelevo(fechaISO, false, minISO, true);
+        }
+      } catch (error) {
+        console.error('Error in chart add button click:', error);
+      }
+    });
+  });
 }
 
 // BARRAS VERTICALES
@@ -6221,15 +6685,35 @@ function p5ConstruirBarrasVerticales(containerId, filas, formatearEtiquetaValor)
     .map((f) => {
       const val = Number(f.valor) || 0;
       const h = Math.min(100, Math.round((Math.abs(val) / maxAbs) * 100));
+      const fecha = f.fecha || '';
+      const btnAdd = fecha
+        ? `<button type="button" class="chart-add-btn" data-action="add-relief" data-date="${fecha}" aria-label="Agregar reemplazo para ${f.etiqueta}">+</button>`
+        : '';
       return `
         <div class="vbar">
-          <span class="vbar__value">${formatearEtiquetaValor(val)}</span>
+          <span class="vbar__value">${formatearEtiquetaValor(val)} ${btnAdd}</span>
           <div class="vbar__col"><div class="vbar__fill" style="height: ${h}%;"></div></div>
           <span class="vbar__label">${f.etiqueta}</span>
         </div>
       `;
     })
     .join('');
+  
+  // Add event listeners for the "+" buttons
+  chart.querySelectorAll('.chart-add-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      try {
+        e.stopPropagation();
+        const fechaISO = btn.dataset.date;
+        if (fechaISO && typeof p2AbrirModalRelevo === 'function') {
+          const { minISO } = p2CalcularRangoFechas();
+          p2AbrirModalRelevo(fechaISO, false, minISO, true);
+        }
+      } catch (error) {
+        console.error('Error in chart add button click:', error);
+      }
+    });
+  });
 }
 
 // PASTEL
@@ -6250,9 +6734,31 @@ function p5ConstruirPastel(containerId, filas, formatearEtiquetaValor) {
     })
     .join(',');
   const leyenda = filas
-    .map((f, i) => `<li><span class="pie-dot" style="background:${P5_COLORES[i % P5_COLORES.length]}"></span>${f.etiqueta}: ${formatearEtiquetaValor(Number(f.valor) || 0)}</li>`)
+    .map((f, i) => {
+      const fecha = f.fecha || '';
+      const btnAdd = fecha
+        ? `<button type="button" class="chart-add-btn" data-action="add-relief" data-date="${fecha}" aria-label="Agregar reemplazo para ${f.etiqueta}">+</button>`
+        : '';
+      return `<li><span class="pie-dot" style="background:${P5_COLORES[i % P5_COLORES.length]}"></span>${f.etiqueta}: ${formatearEtiquetaValor(Number(f.valor) || 0)} ${btnAdd}</li>`;
+    })
     .join('');
   chart.innerHTML = `<div class="pie" style="background: conic-gradient(${stops})"></div><ul class="pie-legend">${leyenda}</ul>`;
+  
+  // Add event listeners for the "+" buttons
+  chart.querySelectorAll('.chart-add-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      try {
+        e.stopPropagation();
+        const fechaISO = btn.dataset.date;
+        if (fechaISO && typeof p2AbrirModalRelevo === 'function') {
+          const { minISO } = p2CalcularRangoFechas();
+          p2AbrirModalRelevo(fechaISO, false, minISO, true);
+        }
+      } catch (error) {
+        console.error('Error in chart add button click:', error);
+      }
+    });
+  });
 }
 
 // LINEAS
@@ -6274,9 +6780,31 @@ function p5ConstruirLineas(containerId, filas, formatearEtiquetaValor) {
     })
     .join(' ');
   const leyenda = filas
-    .map((f) => `<li>${f.etiqueta}: ${formatearEtiquetaValor(Number(f.valor) || 0)}</li>`)
+    .map((f) => {
+      const fecha = f.fecha || '';
+      const btnAdd = fecha
+        ? `<button type="button" class="chart-add-btn" data-action="add-relief" data-date="${fecha}" aria-label="Agregar reemplazo para ${f.etiqueta}">+</button>`
+        : '';
+      return `<li>${f.etiqueta}: ${formatearEtiquetaValor(Number(f.valor) || 0)} ${btnAdd}</li>`;
+    })
     .join('');
   chart.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="line-svg"><polyline points="${puntos}" fill="none" stroke="var(--color-rojo)" stroke-width="2"/></svg><ul class="line-legend">${leyenda}</ul>`;
+  
+  // Add event listeners for the "+" buttons
+  chart.querySelectorAll('.chart-add-btn').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      try {
+        e.stopPropagation();
+        const fechaISO = btn.dataset.date;
+        if (fechaISO && typeof p2AbrirModalRelevo === 'function') {
+          const { minISO } = p2CalcularRangoFechas();
+          p2AbrirModalRelevo(fechaISO, false, minISO, true);
+        }
+      } catch (error) {
+        console.error('Error in chart add button click:', error);
+      }
+    });
+  });
 }
 
 // RENDER SEGUN TIPO
@@ -6431,6 +6959,8 @@ function p5ActualizarEstadisticas() {
   const analytics = document.getElementById('p5-analytics');
   const botonImprimir = document.getElementById('btn-imprimir-estadisticas');
   const botonExcel = document.getElementById('btn-exportar-estadisticas-excel');
+  const botonCSV = document.getElementById('btn-exportar-estadisticas-csv');
+  const botonPDF = document.getElementById('btn-exportar-estadisticas-pdf');
 
   if (!periodo.seleccionado) {
     p5InformacionExpandida = false;
@@ -6444,6 +6974,8 @@ function p5ActualizarEstadisticas() {
     }
     if (botonImprimir) botonImprimir.hidden = true;
     if (botonExcel) botonExcel.hidden = true;
+    if (botonCSV) botonCSV.hidden = true;
+    if (botonPDF) botonPDF.hidden = true;
     return;
   }
 
@@ -6458,11 +6990,13 @@ function p5ActualizarEstadisticas() {
   if (analytics) analytics.hidden = !p5InformacionExpandida;
   if (botonMasInfo) {
     botonMasInfo.hidden = false;
-    botonMasInfo.setAttribute('aria-expanded', String(p5InformacionExpandida));
-    botonMasInfo.textContent = p5InformacionExpandida ? 'Ocultar información' : 'Más información';
+    botonMasInfo.setAttribute('aria-expanded', 'true');
+    botonMasInfo.textContent = 'Menos información';
   }
   if (botonImprimir) botonImprimir.hidden = false;
   if (botonExcel) botonExcel.hidden = false;
+  if (botonCSV) botonCSV.hidden = false;
+  if (botonPDF) botonPDF.hidden = false;
 }
 
 function inicializarParte5Estadisticas() {
@@ -7738,6 +8272,10 @@ function p4CargarBloqueMensual(id) {
   p4ActualizarFormularioBloque();
 }
 
+function p4NormalizarTextoParaComparar(texto) {
+  return (texto || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+}
+
 function p4GuardarBloqueMensual(event) {
   event.preventDefault();
   const resultado = p4LeerBloqueMensualFormulario();
@@ -7751,28 +8289,83 @@ function p4GuardarBloqueMensual(event) {
   const propuesto = p4CrearBloqueDesdeAsignacion(asignacion, null, asignacion.programa);
   propuesto.source = 'channels';
   const cruces = p4BuscarCrucesParaBloque(db, propuesto, asignacion.blockId);
-  if (cruces.length > 0
-    && !window.confirm(p4FormatearAvisoCrucesBloque(asignacion, asignacion.presenterName, cruces))) return;
+  
+  // Filtrar cruces solo en OTROS canales (no el mismo canal)
+  const crucesOtrosCanales = cruces.filter((cruce) => cruce.canalId !== asignacion.channelId);
+  
+  if (crucesOtrosCanales.length > 0) {
+    const programaNuevoNormalizado = p4NormalizarTextoParaComparar(asignacion.programa);
+    
+    // Verificar si todos los cruces son el mismo programa
+    const todosMismoPrograma = crucesOtrosCanales.every((cruce) => 
+      p4NormalizarTextoParaComparar(cruce.programa) === programaNuevoNormalizado
+    );
+    
+    if (!todosMismoPrograma) {
+      // Hay al menos un cruce con programa DIFERENTE en otro canal -> BLOQUEAR
+      const cruceDiferente = crucesOtrosCanales.find((cruce) => 
+        p4NormalizarTextoParaComparar(cruce.programa) !== programaNuevoNormalizado
+      );
+      const mensaje = `${asignacion.presenterName} está dando ${cruceDiferente.programa} en ${cruceDiferente.canal} a esta misma hora: si es el mismo programa se transmitirá en los 2 canales, de lo contrario no podrás poner al presentador en este horario.`;
+      document.getElementById('conflicto-message').textContent = mensaje;
+      abrirModal('modal-relevo-conflicto');
+      return;
+    }
+    // Si TODOS los cruces son el mismo programa: permitir guardar (simulcast)
+    // Opcional: mostrar aviso informativo
+    p4MostrarAviso('success', `El presentador ${asignacion.presenterName} transmitirá el mismo programa en múltiples canales (simulcast).`);
+  }
+  
+  // También mantener la validación original de cruces en el mismo canal
+  const crucesMismoCanal = cruces.filter((cruce) => cruce.canalId === asignacion.channelId);
+  if (crucesMismoCanal.length > 0) {
+    abrirConfirmacionGenerica(
+      p4FormatearAvisoCrucesBloque(asignacion, asignacion.presenterName, crucesMismoCanal),
+      (confirmado) => {
+        if (!confirmado) return;
+        procesarGuardadoBloque(db, asignacion);
+      },
+      { titulo: 'Advertencia de cruce', textoConfirmar: 'Continuar', claseConfirmar: 'btn--danger' }
+    );
+    return;
+  }
+  
+  procesarGuardadoBloque(db, asignacion);
+}
 
+function procesarGuardadoBloque(db, asignacion) {
   let presentador = p4PersonaPorNombre(db, asignacion.presenterName);
   if (!presentador) {
     const canal = p4ObtenerCanal(db, asignacion.channelId);
     const confirmation = `“${asignacion.presenterName}” no está en Presentadores y programas. ¿Deseas agregarlo con “${asignacion.programa}”, ${canal.name} y el horario ${asignacion.start}–${asignacion.end}?`;
-    if (!window.confirm(confirmation)) return;
-    presentador = {
-      id: `pres-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-      nombre: asignacion.presenterName,
-      programa: asignacion.programa,
-      programas: [asignacion.programa],
-      disponible: true,
-      esDefecto: false,
-      avatar: p3NormalizarAvatar(null),
-      scheduleRefs: []
-    };
-    db.presentadores.push(presentador);
-    db.historialPresentadoresBorrado = false;
+    abrirConfirmacionGenerica(
+      confirmation,
+      (confirmado) => {
+        if (!confirmado) return;
+        presentador = {
+          id: `pres-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+          nombre: asignacion.presenterName,
+          programa: asignacion.programa,
+          programas: [asignacion.programa],
+          disponible: true,
+          esDefecto: false,
+          avatar: p3NormalizarAvatar(null),
+          scheduleRefs: []
+        };
+        db.presentadores.push(presentador);
+        db.historialPresentadoresBorrado = false;
+        
+        guardarYFinalizarBloque(db, presentador, asignacion);
+      },
+      { titulo: 'Agregar presentador', textoConfirmar: 'Agregar y continuar', claseConfirmar: 'btn--primary' }
+    );
+    return;
   }
+  
+  guardarYFinalizarBloque(db, presentador, asignacion);
+}
 
+function guardarYFinalizarBloque(db, presentador, asignacion) {
   p4AsignarProgramacion(db, presentador, asignacion);
   p3SincronizarProgramasDesdePresentadores(db);
   const guardada = p4GuardarDB(db);
@@ -7787,14 +8380,21 @@ function p4EliminarBloqueMensual(id) {
   const month = document.getElementById('p4-month-select')?.value || p4MesActualISO();
   const mensual = p4ObtenerHorarioMensual(db, channelId, month, false);
   const bloque = mensual?.blocks.find((item) => item.id === id);
-  if (!bloque || !window.confirm(`¿Eliminar “${bloque.program}” de ${p4ObtenerCanal(db, channelId).name} para ${month}?`)) return;
-  mensual.blocks = mensual.blocks.filter((item) => item.id !== id);
-  db.presentadores.forEach((presentador) => {
-    presentador.scheduleRefs = (presentador.scheduleRefs || []).filter((ref) => ref.blockId !== id);
-  });
-  const guardada = p4GuardarDB(db);
-  refrescarTodo();
-  p4MostrarAviso('warning', `Se eliminó “${bloque.program}” del horario mensual.`);
+  if (!bloque) return;
+  abrirConfirmacionGenerica(
+    `¿Eliminar “${bloque.program}” de ${p4ObtenerCanal(db, channelId).name} para ${month}?`,
+    (confirmado) => {
+      if (!confirmado) return;
+      mensual.blocks = mensual.blocks.filter((item) => item.id !== id);
+      db.presentadores.forEach((presentador) => {
+        presentador.scheduleRefs = (presentador.scheduleRefs || []).filter((ref) => ref.blockId !== id);
+      });
+      const guardada = p4GuardarDB(db);
+      refrescarTodo();
+      p4MostrarAviso('warning', `Se eliminó “${bloque.program}” del horario mensual.`);
+    },
+    { titulo: 'Eliminar bloque', textoConfirmar: 'Eliminar', claseConfirmar: 'btn--danger' }
+  );
 }
 
 function p4CrearCanal(event) {
@@ -7842,10 +8442,20 @@ function p4CambiarDiaSinTransmision() {
   const mensual = p4ObtenerHorarioMensual(db, channelId, month);
   const nuevoDia = Number(document.getElementById('p4-off-day')?.value);
   if (!mensual || nuevoDia === mensual.offWeekday) return;
-  if (mensual.blocks.length > 0 && !window.confirm(
-    `Cambiar el día sin emisión a ${p4NombreDia(nuevoDia)} dejará en blanco sus fechas y puede modificar las ocurrencias mensuales. ¿Continuar?`
-  )) {
-    document.getElementById('p4-off-day').value = String(mensual.offWeekday);
+  if (mensual.blocks.length > 0) {
+    abrirConfirmacionGenerica(
+      `Cambiar el día sin emisión a ${p4NombreDia(nuevoDia)} dejará en blanco sus fechas y puede modificar las ocurrencias mensuales. ¿Continuar?`,
+      (confirmado) => {
+        if (!confirmado) {
+          document.getElementById('p4-off-day').value = String(mensual.offWeekday);
+          return;
+        }
+        mensual.offWeekday = nuevoDia;
+        const guardada = p4GuardarDB(db);
+        refrescarTodo();
+      },
+      { titulo: 'Cambiar día sin emisión', textoConfirmar: 'Continuar', claseConfirmar: 'btn--danger' }
+    );
     return;
   }
   mensual.offWeekday = nuevoDia;
@@ -7963,6 +8573,16 @@ function p4InicializarParte4FranjaYNotas() {
   document.getElementById('p4-off-day')?.addEventListener('change', p4CambiarDiaSinTransmision);
   monitorTime?.addEventListener('input', p4ActualizarMonitores);
   monitorTime?.addEventListener('change', p4ActualizarMonitores);
+
+  // Selector de semanas del panel mensual: sincroniza la pestana activa
+  const weekSelectorMensual = document.getElementById('p4-week-selector');
+  weekSelectorMensual?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.week-selector__btn');
+    if (!btn) return;
+    weekSelectorMensual.querySelectorAll('.week-selector__btn').forEach((b) => {
+      b.classList.toggle('is-active', b === btn);
+    });
+  });
 
   // El cableado de los controles de notas vive en p4InicializarNotasEspeciales
   // para evitar manejadores duplicados (doble guardado).
@@ -8558,10 +9178,21 @@ function p4cfEliminarTramoPersonalizado(intervalId) {
       key.endsWith(`-custom-${intervalId}`) && Boolean(celda?.text)
     )
   );
-  if (tieneProgramacion && !window.confirm('Este tramo tiene programación asignada. ¿Deseas eliminar el tramo y esas asignaciones?')) {
+  if (tieneProgramacion) {
+    abrirConfirmacionGenerica(
+      'Este tramo tiene programación asignada. ¿Deseas eliminar el tramo y esas asignaciones?',
+      (confirmado) => {
+        if (!confirmado) return;
+        eliminarTramoConfirmado(canal, intervalId);
+      },
+      { titulo: 'Eliminar tramo personalizado', textoConfirmar: 'Eliminar', claseConfirmar: 'btn--danger' }
+    );
     return;
   }
+  eliminarTramoConfirmado(canal, intervalId);
+}
 
+function eliminarTramoConfirmado(canal, intervalId) {
   canal.customIntervals = (canal.customIntervals || []).filter((item) => item.id !== intervalId);
   Object.values(canal.weeks || {}).forEach((semana) => {
     Object.keys(semana?.cells || {}).forEach((key) => {
@@ -8588,6 +9219,9 @@ function p4cfRenderGrilla() {
   const locked = p4cfEstaFijado(canal);
   if (toolbar) toolbar.hidden = !personalizado;
   if (addIntervalButton) addIntervalButton.hidden = locked;
+  // Mantener sincronizada la visibilidad del botón de autorelleno aleatorio:
+  // debe desaparecer cuando el horario del canal está fijado.
+  p4cfSincronizarControlesFijado(canal);
 
   const weekKey = String(p4cfActiveWeek);
   if (!canal.weeks || !canal.weeks[weekKey]) {
@@ -8813,6 +9447,77 @@ function p4cfNavegarAutocompletado(direccion) {
   items[idx]?.focus();
 }
 
+function p4cfNormalizarTexto(texto) {
+  return (texto || '').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
+}
+
+function p4cfObtenerIntervaloHora(canal, intervalId, cellKey) {
+  if (canal.divisionFranja === 'personalizado') {
+    const intervalo = (canal.customIntervals || []).find((item) => item.id === intervalId);
+    return intervalo ? { start: intervalo.start, end: intervalo.end } : null;
+  }
+  const intervalos = p4cfIntervalosDeCanal(canal);
+  const intervalo = intervalos.find((item) => item.cellKey === cellKey);
+  return intervalo ? { start: intervalo.start, end: intervalo.end } : null;
+}
+
+function p4cfVerificarChoquePresentador(db, canalActualId, presentador, diaKey, intervalId, cellKey, programaNuevo, weekKey = '1') {
+  if (!presentador) return null;
+
+  const canalActual = db.channels.find((c) => c.id === canalActualId);
+  if (!canalActual) return null;
+
+  const horaIntervalo = p4cfObtenerIntervaloHora(canalActual, intervalId, cellKey);
+  if (!horaIntervalo) return null;
+
+  const inicioNuevo = p4MinutosDesde24h(horaIntervalo.start);
+  const finNuevo = p4MinutosDesde24h(horaIntervalo.end);
+  if (inicioNuevo < 0 || finNuevo <= inicioNuevo) return null;
+
+  const presentadorNormalizado = p4cfNormalizarTexto(presentador);
+  const programaNuevoNormalizado = p4cfNormalizarTexto(programaNuevo);
+
+  for (const canal of db.channels || []) {
+    if (canal.id === canalActualId) continue;
+    if (canal.offWeekday !== undefined) {
+      const diaSemana = P4CF_DAYS.find((d) => d.key === diaKey);
+      if (diaSemana && diaSemana.numero === canal.offWeekday) continue;
+    }
+
+    // Para el canal a comparar: si es mensual se usa la misma semana que se
+    // está editando; si es semanal, su única semana canónica es la '1'.
+    const weekKeyOtroCanal = canal.modality === 'mensual' ? weekKey : '1';
+    const cells = canal.weeks?.[weekKeyOtroCanal]?.cells || {};
+    const intervalosCanal = p4cfIntervalosDeCanal(canal);
+
+    for (const intervalo of intervalosCanal) {
+      const cellKeyCanal = `${diaKey}-${intervalo.cellKey}`;
+      const celda = cells[cellKeyCanal];
+      if (!celda || !celda.presentador) continue;
+
+      const presentadorExistente = p4cfNormalizarTexto(celda.presentador);
+      if (presentadorExistente !== presentadorNormalizado) continue;
+
+      const inicioExistente = p4MinutosDesde24h(intervalo.start);
+      const finExistente = p4MinutosDesde24h(intervalo.end);
+      if (inicioExistente < 0 || finExistente <= inicioExistente) continue;
+
+      if (inicioNuevo < finExistente && finNuevo > inicioExistente) {
+        const programaExistente = celda.text || '';
+        const mismoPrograma = p4cfNormalizarTexto(programaExistente) === programaNuevoNormalizado;
+        return {
+          canal: canal.name,
+          programaExistente,
+          mismoPrograma,
+          horaInicio: intervalo.start,
+          horaFin: intervalo.end
+        };
+      }
+    }
+  }
+  return null;
+}
+
 function p4cfGuardarCelda(cell) {
   const db = p4cfDb();
   const canal = db.channels.find((c) => c.id === p4cfActiveChannelId);
@@ -8829,17 +9534,210 @@ function p4cfGuardarCelda(cell) {
   }
   const valor = cell.textContent.trim();
   const presentador = cell.dataset.presentador || '';
-  if (valor) {
-    canal.weeks[weekKey].cells[cell.dataset.cellKey] = {
-      text: valor,
-      tipo: 'programa',
+  
+  // Validar choque de presentador en otros canales (mismo día, hora superpuesta)
+  if (presentador) {
+    const choque = p4cfVerificarChoquePresentador(
+      db,
+      p4cfActiveChannelId,
       presentador,
-      canalId: p4cfActiveChannelId || ''
-    };
-  } else {
-    delete canal.weeks[weekKey].cells[cell.dataset.cellKey];
+      cell.dataset.day,
+      cell.dataset.intervalId,
+      cell.dataset.cellKey,
+      valor,
+      weekKey
+    );
+    if (choque) {
+      if (!choque.mismoPrograma) {
+        // Bloquear: presentador en otro canal a la misma hora con programa DIFERENTE
+        const mensaje = `${presentador} está dando ${choque.programaExistente || valor} en ${choque.canal} a esta misma hora: si es el mismo programa se transmitirá en los 2 canales, de lo contrario no podrás poner al presentador en este horario.`;
+        document.getElementById('conflicto-message').textContent = mensaje;
+        abrirModal('modal-relevo-conflicto');
+        // Restaurar valor original si había uno
+        const celdaOriginal = canal.weeks[weekKey]?.cells[cell.dataset.cellKey];
+        if (celdaOriginal) {
+          cell.textContent = celdaOriginal.text;
+          cell.dataset.presentador = celdaOriginal.presentador || '';
+        } else {
+          cell.textContent = '';
+          cell.dataset.presentador = '';
+        }
+        return;
+      }
+      // Si ES el mismo programa: permitir guardar (se transmitirá en ambos canales)
+      // Continuar con el guardado normal
+    }
   }
+  
+  // Si no hay valor, solo eliminar la celda
+  if (!valor) {
+    delete canal.weeks[weekKey].cells[cell.dataset.cellKey];
+    p4cfSave();
+    return;
+  }
+
+  // Validar si el programa/canal existe en la BD (ignorando mayúsculas/minúsculas y espacios)
+  const claveValor = p3ClaveNombre(valor);
+  const programaExistente = (db.programas || []).find((p) => p3ClaveNombre(p.nombre) === claveValor);
+
+  if (programaExistente) {
+    // El programa existe, guardar normalmente
+    cell.dataset.saved = 'true';
+    _p4cfGuardarCeldaFinal(canal, weekKey, cell, valor, presentador);
+    return;
+  }
+
+  // El programa NO existe: mostrar modal de confirmación
+  // Guardar valor original para restaurar si se cancela
+  const valorOriginal = cell.dataset.cellKey 
+    ? (canal.weeks[weekKey]?.cells[cell.dataset.cellKey]?.text || '')
+    : '';
+  cell.dataset.valorOriginal = valorOriginal;
+  cell.dataset.saved = 'false';
+  _p4cfMostrarModalProgramaInexistente(valor, cell, canal, weekKey, presentador);
+}
+
+function _p4cfGuardarCeldaFinal(canal, weekKey, cell, valor, presentador) {
+  canal.weeks[weekKey].cells[cell.dataset.cellKey] = {
+    text: valor,
+    tipo: 'programa',
+    presentador,
+    canalId: p4cfActiveChannelId || ''
+  };
   p4cfSave();
+}
+
+function _p4cfMostrarModalProgramaInexistente(valor, cell, canal, weekKey, presentadorActual) {
+  const modal = document.getElementById('modal-programa-inexistente');
+  const msg = document.getElementById('programa-inexistente-message');
+  const detalle = document.getElementById('programa-inexistente-detalle');
+  const presentadorWrap = document.getElementById('programa-inexistente-presentador-wrap');
+  const presentadorInput = document.getElementById('programa-inexistente-presentador');
+  const presentadorError = document.getElementById('programa-inexistente-presentador-error');
+  const canalWrap = document.getElementById('programa-inexistente-canal-wrap');
+  const canalSelect = document.getElementById('programa-inexistente-canal');
+  const btnCancel = document.getElementById('btn-programa-inexistente-cancel');
+  const btnAgregar = document.getElementById('btn-programa-inexistente-agregar');
+  const db = p4cfDb();
+
+  // Configurar mensaje
+  if (msg) msg.textContent = 'Canal inexistente, agrégalo a la base de datos; de lo contrario no podrás ponerlo.';
+  if (detalle) {
+    const esCanal = (db.channels || []).some((c) => p3ClaveNombre(c.name) === p3ClaveNombre(valor));
+    detalle.textContent = esCanal
+      ? 'Este nombre coincide con un canal, pero no hay un programa registrado con ese nombre.'
+      : '¿Deseas agregarlo ahora como nuevo programa?';
+  }
+
+  // Resetear estado
+  presentadorInput.value = '';
+  presentadorError.hidden = true;
+  presentadorWrap.hidden = true;
+  canalWrap.hidden = true;
+  if (canalSelect) {
+    canalSelect.innerHTML = '<option value="">Sin canal específico</option>';
+    (db.channels || []).forEach((c) => {
+      canalSelect.add(new Option(c.name, c.id));
+    });
+  }
+
+  // Primero mostrar confirmación simple
+  const mostrarPasoConfirmacion = () => {
+    presentadorWrap.hidden = true;
+    canalWrap.hidden = true;
+    btnAgregar.textContent = 'Agregar ahora';
+    btnAgregar.onclick = () => {
+      // Mostrar paso para ingresar presentador
+      presentadorWrap.hidden = false;
+      canalWrap.hidden = false;
+      btnAgregar.textContent = 'Agregar y guardar';
+      btnAgregar.onclick = () => _p4cfProcesarNuevoPrograma(valor, cell, canal, weekKey, presentadorActual);
+      presentadorInput.focus();
+    };
+  };
+
+  const cerrarModal = () => {
+    modal.close();
+    btnCancel.onclick = null;
+    btnAgregar.onclick = null;
+    // Restaurar valor original si se cancela
+    if (cell.dataset.valorOriginal !== undefined) {
+      if (cell.dataset.valorOriginal) {
+        cell.textContent = cell.dataset.valorOriginal;
+      } else {
+        cell.textContent = '';
+      }
+      delete cell.dataset.valorOriginal;
+    }
+    delete cell.dataset.saved;
+    cell.focus();
+  };
+
+  btnCancel.onclick = cerrarModal;
+  modal.addEventListener('close', cerrarModal, { once: true });
+
+  modal.showModal();
+  mostrarPasoConfirmacion();
+}
+
+async function _p4cfProcesarNuevoPrograma(valor, cell, canal, weekKey, presentadorActual) {
+  const presentadorInput = document.getElementById('programa-inexistente-presentador');
+  const presentadorError = document.getElementById('programa-inexistente-presentador-error');
+  const canalSelect = document.getElementById('programa-inexistente-canal');
+  const modal = document.getElementById('modal-programa-inexistente');
+  const db = p4cfDb();
+
+  const nombrePresentador = presentadorInput.value.trim();
+  if (!nombrePresentador) {
+    presentadorError.textContent = 'El nombre del presentador es obligatorio.';
+    presentadorError.hidden = false;
+    presentadorInput.focus();
+    return;
+  }
+
+  // Verificar si el presentador ya existe
+  let presentadorObj = (db.presentadores || []).find((p) => p3ClaveNombre(p.nombre) === p3ClaveNombre(nombrePresentador));
+  let presenterId = presentadorObj?.id;
+
+  if (!presentadorObj) {
+    // Crear nuevo presentador
+    presentadorObj = {
+      id: `pres-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      nombre: nombrePresentador,
+      programa: valor,
+      programas: [valor],
+      franja: '',
+      franjaHorario: null,
+      horarios: [],
+      avatar: p3NormalizarAvatar({ ...P3_AVATAR_DEFAULT }),
+      disponible: true,
+      esDefecto: false
+    };
+    db.presentadores = db.presentadores || [];
+    db.presentadores.push(presentadorObj);
+    presenterId = presentadorObj.id;
+  }
+
+  // Crear nuevo programa
+  p3AsegurarPrograma(db, valor, presenterId);
+  if (canalSelect && canalSelect.value) {
+    const prog = db.programas.find((p) => p3ClaveNombre(p.nombre) === p3ClaveNombre(valor));
+    if (prog) {
+      prog.channelIds = [...new Set([...(prog.channelIds || []), canalSelect.value])];
+    }
+  }
+
+  // Guardar en BD y sincronizar con Firestore
+  guardarDB();
+  
+  // Actualizar UI
+  p3RenderizarPresentadores();
+  p3RenderizarProgramas();
+  p4cfRenderGrilla();
+
+  // Cerrar modal y guardar celda
+  modal.close();
+  _p4cfGuardarCeldaFinal(canal, weekKey, cell, valor, nombrePresentador);
 }
 
 function p4cfObtenerAsignacionesPresentador(nombrePresentador, db) {
@@ -8949,19 +9847,23 @@ function p4cfFijarHorarioSemanal() {
   const db = p4cfDb();
   const canal = db.channels.find((c) => c.id === p4cfActiveChannelId);
   if (!canal) return;
-  if (!confirm('¿Estás seguro de que quieres dejar el horario semanal fijo? La parrilla dejara de ser editable de forma persistente.')) return;
-  canal.fijadoSemanal = true;
-  p4cfSave();
-  p4cfSincronizarControlesFijado(canal);
-  p4cfRenderGrilla();
+  abrirConfirmacionGenerica('¿Estás seguro de que quieres dejar el horario semanal fijo? La parrilla dejará de ser editable de forma persistente.', (confirmado) => {
+    if (!confirmado) return;
+    canal.fijadoSemanal = true;
+    p4cfSave();
+    p4cfSincronizarControlesFijado(canal);
+    p4cfRenderGrilla();
+  });
 }
 
 function p4cfSincronizarControlesFijado(canal) {
   const btn = document.getElementById('p4cf-btn-fijar-horario');
+  const btnGenerar = document.getElementById('p4cf-btn-generar-aleatorio');
   const sello = document.getElementById('p4cf-sello-horario-fijo');
   const tabla = document.querySelector('.franja-table');
   const locked = p4cfEstaFijado(canal);
   if (btn) btn.hidden = locked;
+  if (btnGenerar) btnGenerar.hidden = locked;
   if (sello) sello.hidden = !locked;
   if (tabla) tabla.classList.toggle('is-locked', locked);
 }
@@ -9071,9 +9973,11 @@ function p4cfInicializarEventos() {
     }
     if (btn.dataset.action === 'delete-channel') {
       const nombre = card.querySelector('.channel-card__name')?.textContent || 'el canal';
-      if (confirm(`¿Eliminar el canal "${nombre}"?`)) {
-        p4cfEliminarCanal(id);
-      }
+      abrirConfirmacionGenerica(`¿Eliminar el canal "${nombre}"?`, (confirmado) => {
+        if (confirmado) {
+          p4cfEliminarCanal(id);
+        }
+      });
     }
   });
 
@@ -9221,7 +10125,7 @@ let PASOS_ACTUALES = PASOS_RECORRIDO;
 
 // RECORRIDO GUIADO (15 PASOS)
 const RECORRIDO_SUPERFICIAL = [
-  { titulo: 'Qué es esta página', texto: 'Esta es la Bitácora de Reemplazos de la radio: sirve para ver y organizar quién reemplaza a quién en la emisora.' },
+  { titulo: 'Qué es esta página', texto: 'Esta es la Bitácora de Relevos: sirve para ver y organizar quién reemplaza a quién en la emisora.' },
   { selector: '#navbar-menu', titulo: 'Tres botones principales', texto: 'Arriba tienes tres botones: Reemplazos, Locutores y Programas, y Canales y Horarios.' },
   { selector: '#btn-more-options', titulo: 'Más opciones', texto: 'Dentro de Más opciones están las secciones secundarias y herramientas adicionales.' },
   { section: 'seccion-relevos', selector: '#seccion-relevos', titulo: 'Pantalla de Reemplazos', texto: 'Aquí revisas los reemplazos y coberturas de la pantalla principal.' },
@@ -10063,7 +10967,7 @@ function iniciarHeaderAnio() {
     btnDesanclar.addEventListener('click', () => {
       anclado = !anclado;
       headerAnio.classList.toggle('anio-detalle-header--desanclado', !anclado);
-      btnDesanclar.textContent = anclado ? '×' : '↟';
+      btnDesanclar.textContent = anclado ? '×' : '?';
       btnDesanclar.setAttribute('aria-label', anclado ? 'Desanclar header' : 'Anclar header');
       if (!anclado) {
         headerAnio.style.top = '';
@@ -10076,3 +10980,531 @@ function iniciarHeaderAnio() {
 
 document.addEventListener('DOMContentLoaded', iniciarHeaderAnio);
 window.addEventListener('load', iniciarHeaderAnio);
+
+/* ============================================================
+   NUEVAS FUNCIONALIDADES PARA 100/100 (Web Challenge 2026)
+   ============================================================ */
+
+// Poblar select de filtro por programa con los programas registrados
+function poblarSelectProgramaFiltro() {
+  const sel = document.getElementById('search-programa');
+  if (!sel) return;
+  const actual = sel.value;
+  const programas = (appState.db && appState.db.programas) || [];
+  // Mantener la opción por defecto
+  while (sel.options.length > 1) sel.remove(1);
+  programas.forEach((p) => {
+    if (p && p.nombre) sel.add(new Option(p.nombre, p.nombre));
+  });
+  if ([...sel.options].some((o) => o.value === actual)) sel.value = actual;
+}
+
+// Listar TODOS los reemplazos ordenados del más reciente al más antiguo (Nivel 1)
+function renderizarTodosLosRelevos() {
+  const cont = document.getElementById('todos-relevos-list');
+  const empty = document.getElementById('todos-relevos-empty');
+  const container = document.getElementById('todos-relevos-container');
+  const btnMostrar = document.getElementById('btn-ver-todos-relevos');
+  const btnOcultar = document.getElementById('btn-ocultar-todos-relevos');
+
+  if (!cont) return;
+
+  const relevos = (appState.db && appState.db.relevos) || [];
+  // Ordenar: más reciente primero (fecha desc, luego horaInicio desc)
+  const ordenados = [...relevos].sort((a, b) => {
+    if (b.fecha !== a.fecha) return b.fecha.localeCompare(a.fecha);
+    return (b.horaInicio || '').localeCompare(a.horaInicio || '');
+  });
+
+  cont.replaceChildren();
+
+  if (ordenados.length === 0) {
+    if (empty) empty.hidden = false;
+    cont.hidden = true;
+    return;
+  }
+  if (empty) empty.hidden = true;
+  cont.hidden = false;
+
+  const tpl = document.getElementById('template-relevo-card');
+  ordenados.forEach((rel) => {
+    const card = crearTarjetaRelevo(rel, tpl);
+    if (card) cont.appendChild(card);
+  });
+
+  // Alternar visibilidad del contenedor
+  container.hidden = false;
+  if (btnMostrar) btnMostrar.hidden = true;
+  if (btnOcultar) btnOcultar.hidden = false;
+}
+
+function ocultarTodosLosRelevos() {
+  const container = document.getElementById('todos-relevos-container');
+  const btnMostrar = document.getElementById('btn-ver-todos-relevos');
+  const btnOcultar = document.getElementById('btn-ocultar-todos-relevos');
+  if (container) container.hidden = true;
+  if (btnMostrar) btnMostrar.hidden = false;
+  if (btnOcultar) btnOcultar.hidden = true;
+}
+
+// Alerta visible: pendientes de hoy y mañana (Nivel 2)
+function mostrarAlertasPendientesHoyManana() {
+  const panel = document.getElementById('alertas-pendientes');
+  const lista = document.getElementById('lista-pendientes-hoy-manana');
+  const vacio = document.getElementById('pendientes-hoy-manana-vacio');
+  if (!panel || !lista) return;
+
+  const hoy = new Date();
+  hoy.setHours(0, 0, 0, 0);
+  const manana = new Date(hoy);
+  manana.setDate(manana.getDate() + 1);
+  const hoyStr = hoy.toISOString().split('T')[0];
+  const mananaStr = manana.toISOString().split('T')[0];
+
+  const relevos = (appState.db && appState.db.relevos) || [];
+  const pendientes = relevos.filter((rel) => {
+    const f = rel.fecha;
+    if (f !== hoyStr && f !== mananaStr) return false;
+    const e = (rel.estado || '').toLowerCase();
+    return e === 'pendiente' || e === 'sin cubrir';
+  });
+
+  lista.replaceChildren();
+  if (pendientes.length === 0) {
+    panel.hidden = true;
+    if (vacio) vacio.hidden = false;
+    return;
+  }
+  panel.hidden = false;
+  if (vacio) vacio.hidden = true;
+
+  pendientes.forEach((rel) => {
+    const li = document.createElement('li');
+    const etiqueta = rel.fecha === hoyStr ? 'HOY' : 'MAÑANA';
+    li.textContent = `${etiqueta} · ${rel.fecha} ${rel.horaInicio || ''} - ${rel.programa || 'Sin programa'} (${rel.titular || 'Sin titular'}) · Estado: ${rel.estado}`;
+    lista.appendChild(li);
+  });
+}
+
+// Exportar a CSV (Nivel 2 - export real CSV, no .xls HTML)
+function exportarCSV() {
+  const periodo = p5ObtenerPeriodoSeleccionado();
+  const db = appState.db;
+  const relevos = periodo.seleccionado
+    ? p5FiltrarRelevosPeriodo(db, periodo)
+    : (db && db.relevos) || [];
+  if (relevos.length === 0) {
+    abrirAlertaGenerica('No hay datos para exportar.');
+    return;
+  }
+
+  const encabezados = ['ID', 'Fecha', 'Hora Inicio', 'Hora Fin', 'Canal', 'Programa', 'Titular', 'Quien Cubre', 'Motivo', 'Estado', 'Observaciones'];
+  const filas = relevos.map((r) => [
+    r.id || '',
+    r.fecha || '',
+    r.horaInicio || '',
+    r.horaFin || '',
+    r.canal || '',
+    r.programa || '',
+    r.titular || '',
+    r.relevo || '',
+    r.motivo || '',
+    r.estado || '',
+    (r.observaciones || '').replace(/"/g, '""')
+  ]);
+
+  let csv = encabezados.join(',') + '\n';
+  filas.forEach((fila) => {
+    csv += fila.map((v) => {
+      const s = String(v);
+      if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    }).join(',') + '\n';
+  });
+
+  const sufijo = periodo.seleccionado ? `-${periodo.tipo}-${periodo.fechaInicio}` : `-todos`;
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = `relevos-onda-viva${sufijo}.csv`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Exportar resultados de búsqueda filtrados a CSV
+function exportarResultadosBusquedaCSV() {
+  const resBox = document.getElementById('search-results-container');
+  const list = document.getElementById('search-results-list');
+  if (!resBox || resBox.hidden || !list) {
+    abrirAlertaGenerica('No hay resultados de búsqueda para exportar. Primero haz una búsqueda.');
+    return;
+  }
+
+  const cards = list.querySelectorAll('.relevo-card[data-relevo-id]');
+  if (!cards.length) {
+    abrirAlertaGenerica('No hay resultados de búsqueda para exportar.');
+    return;
+  }
+
+  const encabezados = ['ID', 'Fecha', 'Hora Inicio', 'Hora Fin', 'Canal', 'Programa', 'Titular', 'Quien Cubre', 'Motivo', 'Estado', 'Observaciones'];
+  const filas = [];
+
+  cards.forEach((card) => {
+    const id = card.dataset.relevoId;
+    const relevo = (appState.db && appState.db.relevos)?.find((r) => r.id === id);
+    if (!relevo) return;
+    filas.push([
+      relevo.id || '',
+      relevo.fecha || '',
+      relevo.horaInicio || '',
+      relevo.horaFin || '',
+      relevo.canal || '',
+      relevo.programa || '',
+      relevo.titular || '',
+      relevo.relevo || '',
+      relevo.motivo || '',
+      relevo.estado || '',
+      (relevo.observaciones || '').replace(/"/g, '""')
+    ]);
+  });
+
+  if (!filas.length) {
+    abrirAlertaGenerica('No hay datos válidos para exportar.');
+    return;
+  }
+
+  let csv = encabezados.join(',') + '\n';
+  filas.forEach((fila) => {
+    csv += fila.map((v) => {
+      const s = String(v);
+      if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
+      return s;
+    }).join(',') + '\n';
+  });
+
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = `relevos-onda-viva-busqueda-${new Date().toISOString().split('T')[0]}.csv`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Generar reporte PDF con jsPDF (Nivel 3)
+function generarPDFReporte() {
+  const { jsPDF } = window.jspdf || {};
+  if (!jsPDF) {
+    abrirAlertaGenerica('La librería de PDF no está disponible.');
+    return;
+  }
+
+  const periodo = p5ObtenerPeriodoSeleccionado();
+  const db = appState.db;
+  const relevos = periodo.seleccionado
+    ? p5FiltrarRelevosPeriodo(db, periodo)
+    : (db && db.relevos) || [];
+  const presentadores = (db && db.presentadores) || [];
+  const programas = (db && db.programas) || [];
+
+  const doc = new jsPDF();
+  const fecha = new Date().toLocaleDateString('es-ES');
+
+  doc.setFontSize(18);
+  doc.text('Bitácora de Reemplazos - Onda Viva', 20, 20);
+  doc.setFontSize(12);
+  doc.text(`Reporte generado el: ${fecha}`, 20, 35);
+  doc.text(`Periodo: ${periodo.seleccionado ? periodo.etiqueta : 'Todos los datos'}`, 20, 45);
+  doc.text(`Total de reemplazos: ${relevos.length}`, 20, 55);
+  doc.text(`Presentadores registrados: ${presentadores.length}`, 20, 65);
+  doc.text(`Programas registrados: ${programas.length}`, 20, 75);
+
+  let y = 90;
+  doc.setFontSize(14);
+  doc.text('Listado de Reemplazos', 20, y);
+  y += 10;
+
+  doc.setFontSize(10);
+  const relevosOrdenados = [...relevos].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  relevosOrdenados.forEach((r, i) => {
+    if (y > 280) {
+      doc.addPage();
+      y = 20;
+    }
+    doc.text(`${i + 1}. ${r.fecha} ${r.horaInicio || ''} - ${r.programa || 'Sin programa'}`, 20, y);
+    doc.text(`   Titular: ${r.titular || '-'} | Quien cubre: ${r.relevo || '-'} | Estado: ${r.estado || '-'}`, 20, y + 6);
+    y += 14;
+  });
+
+  const sufijo = periodo.seleccionado ? `-${periodo.tipo}-${periodo.fechaInicio}` : '-todos';
+  doc.save(`reporte-relevos-onda-viva${sufijo}.pdf`);
+}
+
+// Descargar respaldo JSON (Nivel 3)
+function descargarBackupJSON() {
+  const db = appState.db;
+  if (!db) {
+    abrirAlertaGenerica('No hay datos para respaldar.');
+    return;
+  }
+  const backup = {
+    version: db.schemaVersion || 3,
+    exportado: new Date().toISOString(),
+    datos: {
+      anios: db.anios || [],
+      channels: db.channels || [],
+      notasEspeciales: db.notasEspeciales || [],
+      programas: db.programas || [],
+      presentadores: db.presentadores || [],
+      relevos: db.relevos || [],
+      configFranjaInicial: db.configFranjaInicial || null
+    }
+  };
+  const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = `backup-onda-viva-${new Date().toISOString().split('T')[0]}.json`;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+  const msg = document.getElementById('mensaje-backup-json');
+  if (msg) {
+    msg.hidden = false;
+    msg.textContent = 'Respaldo descargado correctamente.';
+    setTimeout(() => { msg.hidden = true; }, 4000);
+  }
+}
+
+// Restaurar desde JSON (Nivel 3)
+function restaurarBackupJSON() {
+  const input = document.getElementById('input-backup-json');
+  if (!input) return;
+  input.click();
+  input.onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      try {
+        const backup = JSON.parse(ev.target.result);
+        const datos = backup.datos || backup;
+        const db = appState.db || {};
+        db.anios = Array.isArray(datos.anios) ? datos.anios : [];
+        db.channels = Array.isArray(datos.channels) ? datos.channels : [];
+        db.notasEspeciales = Array.isArray(datos.notasEspeciales) ? datos.notasEspeciales : [];
+        db.programas = Array.isArray(datos.programas) ? datos.programas : [];
+        db.presentadores = Array.isArray(datos.presentadores) ? datos.presentadores : [];
+        db.relevos = Array.isArray(datos.relevos) ? datos.relevos : [];
+        db.configFranjaInicial = datos.configFranjaInicial || null;
+        db.schemaVersion = backup.version || 3;
+        appState.db = db;
+        guardarDB();
+        refrescarTodo();
+        poblarSelectProgramaFiltro();
+        mostrarAlertasPendientesHoyManana();
+        const msg = document.getElementById('mensaje-backup-json');
+        if (msg) {
+          msg.hidden = false;
+          msg.textContent = 'Respaldo restaurado correctamente.';
+          setTimeout(() => { msg.hidden = true; }, 4000);
+        }
+      } catch (err) {
+        abrirAlertaGenerica('Error al leer el archivo JSON: ' + err.message);
+      }
+    };
+    reader.readAsText(file);
+    input.value = '';
+  };
+}
+
+// Inicializar nuevas funcionalidades (event listeners)
+function inicializarNuevasFuncionalidades() {
+  // Todos los relevos
+  document.getElementById('btn-ver-todos-relevos')?.addEventListener('click', renderizarTodosLosRelevos);
+  document.getElementById('btn-ocultar-todos-relevos')?.addEventListener('click', ocultarTodosLosRelevos);
+  document.getElementById('btn-exportar-todos-csv')?.addEventListener('click', exportarCSV);
+
+  // Búsqueda: exportar resultados filtrados
+  document.getElementById('btn-exportar-busqueda-csv')?.addEventListener('click', exportarResultadosBusquedaCSV);
+
+  // Exportación CSV y PDF (Estadísticas)
+  document.getElementById('btn-exportar-estadisticas-csv')?.addEventListener('click', exportarCSV);
+  document.getElementById('btn-exportar-estadisticas-pdf')?.addEventListener('click', generarPDFReporte);
+  document.getElementById('btn-generar-reporte-mensual')?.addEventListener('click', generarPDFReporte);
+
+  // Respaldo JSON + CSV + Reporte en Administración
+  document.getElementById('btn-descargar-backup-json')?.addEventListener('click', descargarBackupJSON);
+  document.getElementById('btn-subir-backup-json')?.addEventListener('click', restaurarBackupJSON);
+  document.getElementById('btn-exportar-csv-admin')?.addEventListener('click', exportarCSV);
+  document.getElementById('btn-generar-reporte-admin')?.addEventListener('click', generarPDFReporte);
+}
+// ============================================================
+// GENERAR HORARIO ALEATORIO (usando presentadores y programas reales)
+// ============================================================
+function p4cfGenerarHorarioAleatorio() {
+  const db = p4cfDb();
+  const canal = db.channels.find((c) => c.id === p4cfActiveChannelId);
+  if (!canal) return;
+
+  if (p4cfEstaFijado(canal)) {
+    abrirAlertaGenerica('El horario está fijado. Desfíjalo primero para regenerar.');
+    return;
+  }
+
+  const programasCreados = db.programas || [];
+  if (programasCreados.length === 0) {
+    abrirAlertaGenerica('Primero debe haber programas creados.');
+    return;
+  }
+
+  abrirConfirmacionGenerica('¿Rellenar franja horaria aleatoriamente? Se sobrescribirá la programación actual de esta semana.', (confirmado) => {
+    if (!confirmado) return;
+
+    const presentadorPorId = new Map((db.presentadores || []).map((p) => [p.id, p.nombre]));
+    const combos = programasCreados.map((prog) => {
+      let nombre = '';
+      const pid = (prog.presenterIds || [])[0];
+      if (pid && presentadorPorId.has(pid)) nombre = presentadorPorId.get(pid);
+      if (!nombre) {
+        const pres = (db.presentadores || []).find((p) => {
+          const programas = typeof p3ObtenerProgramasPresentador === 'function'
+            ? p3ObtenerProgramasPresentador(p)
+            : (p.programas || []);
+          return programas.some((n) => p3ClaveNombre(n) === p3ClaveNombre(prog.nombre));
+        });
+        if (pres) nombre = pres.nombre;
+      }
+      return { nombre, programa: prog.nombre };
+    }).filter((c) => c.programa);
+
+    if (combos.length === 0) {
+      abrirAlertaGenerica('No hay programas válidos.');
+      return;
+    }
+
+    p4cfNormalizeChannel(canal);
+    const intervalos = p4cfIntervalosDeCanal(canal);
+    if (intervalos.length === 0) {
+      abrirAlertaGenerica('El canal no tiene franjas horarias configuradas.');
+      return;
+    }
+
+    const weekKey = String(p4cfActiveWeek);
+    if (!canal.weeks) canal.weeks = {};
+    if (!canal.weeks[weekKey]) canal.weeks[weekKey] = { cells: {} };
+    const cells = canal.weeks[weekKey].cells;
+
+    const diasValidos = P4CF_DAYS.filter((d) => d.numero !== canal.offWeekday);
+
+    const celdas = [];
+    const weekendEndMin = p4MinutosDesde24h(canal.weekendEnd);
+    intervalos.forEach((intervalo) => {
+      const intervalEndMin = p4MinutosDesde24h(intervalo.end);
+      const isSaturday = intervalo.end && intervalEndMin > weekendEndMin;
+      diasValidos.forEach((dia) => {
+        if (dia.numero === 6 && isSaturday) return;
+        celdas.push({ dia, intervalo, key: `${dia.key}-${intervalo.cellKey}` });
+      });
+    });
+
+    Object.keys(cells).forEach((key) => {
+      if (diasValidos.some((d) => key.startsWith(d.key + '-'))) delete cells[key];
+    });
+
+    const N = celdas.length;
+    const P = combos.length;
+    if (N === 0) {
+      abrirAlertaGenerica('No hay bloques disponibles.');
+      return;
+    }
+
+    const base = Math.floor(N / P);
+    const rem = N % P;
+    const bag = [];
+    combos.forEach((c) => {
+      for (let j = 0; j < base; j++) bag.push({ nombre: c.nombre, programa: c.programa });
+    });
+    const indices = combos.map((_, i) => i);
+    for (let i = indices.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    for (let r = 0; r < rem; r++) bag.push({ nombre: combos[indices[r]].nombre, programa: combos[indices[r]].programa });
+
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+
+    const asignacion = new Map();
+    const hayChoque = (item, cell) => {
+      const choque = p4cfVerificarChoquePresentador(db, canal.id, item.nombre, cell.dia.key, cell.intervalo.id, cell.intervalo.cellKey, item.programa, weekKey);
+      return Boolean(choque && !choque.mismoPrograma);
+    };
+
+    let omitidos = 0;
+    for (const item of bag) {
+      let placed = false;
+      for (const cell of celdas) {
+        if (asignacion.has(cell.key)) continue;
+        if (hayChoque(item, cell)) continue;
+        asignacion.set(cell.key, item);
+        placed = true;
+        break;
+      }
+      if (placed) continue;
+
+      let swapped = false;
+      for (const cell of celdas) {
+        if (!asignacion.has(cell.key)) continue;
+        const other = asignacion.get(cell.key);
+        asignacion.delete(cell.key);
+        if (!hayChoque(item, cell)) {
+          let otherPlaced = false;
+          for (const cell2 of celdas) {
+            if (asignacion.has(cell2.key) || cell2.key === cell.key) continue;
+            if (hayChoque(other, cell2)) continue;
+            asignacion.set(cell2.key, other);
+            otherPlaced = true;
+            break;
+          }
+          if (otherPlaced) {
+            asignacion.set(cell.key, item);
+            swapped = true;
+            break;
+          }
+        }
+        asignacion.set(cell.key, other);
+      }
+      if (!swapped) omitidos++;
+    }
+
+    for (const [key, item] of asignacion) {
+      cells[key] = {
+        tipo: 'programa',
+        text: item.programa,
+        presentador: item.nombre,
+        programa: item.programa,
+        canalId: canal.id
+      };
+    }
+
+    p4cfSave();
+    p4cfRenderGrilla();
+
+    const msg = `Franja horaria rellenada equitativamente con todos los programas.${omitidos > 0 ? ' ' + omitidos + ' bloque(s) omitido(s) por choque de presentador.' : ''}`;
+    abrirAlertaGenerica(msg, null, { titulo: 'Franja rellenada' });
+  });
+}
+// Event listener para el nuevo botón
+document.getElementById('p4cf-btn-generar-aleatorio')?.addEventListener('click', p4cfGenerarHorarioAleatorio);
+
+document.addEventListener('DOMContentLoaded', inicializarNuevasFuncionalidades);
+
