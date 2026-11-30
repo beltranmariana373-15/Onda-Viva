@@ -10076,4 +10076,3 @@ function iniciarHeaderAnio() {
 
 document.addEventListener('DOMContentLoaded', iniciarHeaderAnio);
 window.addEventListener('load', iniciarHeaderAnio);
-
